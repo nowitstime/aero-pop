@@ -15,7 +15,13 @@ export const AeroTitleOverlay: React.FC<AeroTitleOverlayProps> = ({
   onInstall,
 }) => {
   return (
-    <div className="fixed inset-0 z-20 flex flex-col items-center justify-between px-6 py-8 sm:py-12 pointer-events-none">
+    <div
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 2rem)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)',
+      }}
+      className="fixed inset-0 z-20 flex flex-col items-center justify-between px-6 sm:py-12 pointer-events-none"
+    >
       {/* Upper calm-sky title lockup & primary Start CTA */}
       <div className="mt-4 sm:mt-8 flex flex-col items-center text-center pointer-events-auto">
         <div

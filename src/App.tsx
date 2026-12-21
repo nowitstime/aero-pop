@@ -672,13 +672,13 @@ export default function App() {
   };
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden select-none">
+    <main className="relative h-[100dvh] w-screen overflow-hidden select-none">
       {/* Layer 0: Calmer sunlit Frutiger Aero sky & minimalist hills vista */}
       <div
         className="fixed inset-0 z-0"
         style={{
           background:
-            'linear-gradient(180deg, #1b95ec 0%, #63d4ff 48%, #b9f5ff 78%, #85e158 88%, #4ab834 100%)',
+            'linear-gradient(180deg, #85ccfd 0%, #63d4ff 48%, #b9f5ff 78%, #96ce3b 88%, #85c339 100%)',
         }}
         aria-hidden="true"
       >
@@ -697,6 +697,20 @@ export default function App() {
           style={{
             background:
               'radial-gradient(ellipse at 52% 24%, rgba(255, 255, 255, 0.14) 0%, rgba(168, 238, 255, 0.03) 58%, rgba(8, 76, 130, 0.12) 100%)',
+          }}
+        />
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-12"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(133, 204, 253, 0.92) 0%, rgba(133, 204, 253, 0.35) 52%, rgba(133, 204, 253, 0) 100%)',
+          }}
+        />
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-12"
+          style={{
+            background:
+              'linear-gradient(0deg, rgba(133, 195, 57, 0.92) 0%, rgba(133, 195, 57, 0.35) 52%, rgba(133, 195, 57, 0) 100%)',
           }}
         />
       </div>
@@ -760,7 +774,8 @@ export default function App() {
           type="button"
           data-testid="pwa-update-toast"
           onClick={handleApplyUpdate}
-          className="liquid-glass-tray fixed bottom-4 left-4 z-30 flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#054678] transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8]"
+          style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}
+          className="liquid-glass-tray fixed left-4 z-30 flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#054678] transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8]"
         >
           <span className="h-2 w-2 rounded-full bg-[#24c668]" aria-hidden="true" />
           <span>Update ready · Reload</span>

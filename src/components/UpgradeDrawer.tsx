@@ -275,6 +275,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
     <>
       {/* Floating Right-Edge Toggle Tab when drawer is closed — keeps 100% of sky & green hills open */}
       <div
+        style={{ marginBottom: 'env(safe-area-inset-bottom, 0px)' }}
         className={`fixed right-3 sm:right-5 bottom-4 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 z-20 pointer-events-none transition-all duration-200 ${
           open ? 'opacity-0 translate-x-6 pointer-events-none' : 'opacity-100 translate-x-0'
         }`}
@@ -318,6 +319,10 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
         aria-hidden={!open}
         data-testid="upgrade-drawer"
         data-open={open ? 'true' : 'false'}
+        style={{
+          marginTop: 'env(safe-area-inset-top, 0px)',
+          marginBottom: 'env(safe-area-inset-bottom, 0px)',
+        }}
         className={`liquid-glass-panel fixed ${
           progress.upgrades.pins > 0 ? 'top-[136px] sm:top-[104px]' : 'top-[116px] sm:top-[96px]'
         } bottom-3 sm:bottom-4 right-3 sm:right-5 z-30 flex w-[calc(100vw-24px)] max-w-[336px] flex-col overflow-hidden rounded-3xl transition-all duration-200 ease-out ${

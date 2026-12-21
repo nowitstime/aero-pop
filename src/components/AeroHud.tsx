@@ -23,6 +23,7 @@ export const AeroHud: React.FC<AeroHudProps> = ({
 
   return (
     <div
+      style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       className={`fixed inset-x-0 top-3.5 sm:top-5 z-20 pointer-events-none px-4 sm:px-6 transition-transform duration-200 ${
         hasPins ? 'translate-y-6' : 'translate-y-0'
       }`}
