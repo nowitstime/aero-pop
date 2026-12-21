@@ -21,10 +21,7 @@
     touch-action: manipulation;
   }
 
-  html {
-    background-color: #85ccfd;
-  }
-
+  html,
   body {
     background-color: #85c339;
   }
