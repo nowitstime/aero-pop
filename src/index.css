@@ -1,0 +1,341 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', 'Segoe UI', 'Trebuchet MS', sans-serif;
+    --font-body: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    touch-action: manipulation;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Modern Liquid Glass floating dock & surface (no backdrop-filter over active canvas) */
+.liquid-glass-tray {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.76) 0%,
+    rgba(232, 249, 255, 0.64) 52%,
+    rgba(210, 242, 255, 0.7) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 14px 36px rgba(6, 72, 128, 0.2),
+    0 3px 10px rgba(6, 72, 128, 0.12),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 2px rgba(18, 124, 192, 0.14);
+}
+
+.liquid-glass-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(252, 255, 255, 0.93) 0%,
+    rgba(228, 248, 255, 0.89) 52%,
+    rgba(212, 243, 255, 0.93) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 22px 52px rgba(5, 62, 114, 0.28),
+    0 4px 14px rgba(5, 62, 114, 0.14),
+    inset 0 1.5px 2px rgba(255, 255, 255, 1),
+    inset 0 -2px 6px rgba(16, 130, 198, 0.14);
+}
+
+/* Interactive Liquid Glass upgrade item */
+.liquid-upgrade-btn {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms ease,
+    background 160ms ease,
+    opacity 160ms ease;
+}
+
+.liquid-upgrade-btn-ready {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(222, 248, 255, 0.84) 50%,
+    rgba(190, 238, 255, 0.88) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 6px 16px rgba(6, 94, 158, 0.18),
+    inset 0 1px 1px rgba(255, 255, 255, 1),
+    inset 0 -1px 3px rgba(14, 142, 214, 0.2);
+}
+
+.liquid-upgrade-btn-ready:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 10px 22px rgba(6, 108, 178, 0.26),
+    inset 0 1px 1.5px rgba(255, 255, 255, 1),
+    inset 0 -1px 4px rgba(14, 152, 224, 0.24);
+}
+
+.liquid-upgrade-btn-ready:active {
+  transform: translateY(0.5px) scale(0.985);
+}
+
+.liquid-upgrade-btn-locked {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.44) 0%,
+    rgba(226, 244, 252, 0.36) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.65);
+}
+
+.liquid-mode-active {
+  background: linear-gradient(
+    180deg,
+    rgba(88, 212, 255, 0.96) 0%,
+    rgba(16, 158, 236, 0.96) 52%,
+    rgba(10, 140, 220, 0.98) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 5px 14px rgba(5, 88, 154, 0.28),
+    inset 0 1px 1px rgba(255, 255, 255, 0.92);
+}
+
+.liquid-mode-idle {
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8);
+}
+
+.liquid-mode-idle:hover {
+  background: rgba(255, 255, 255, 0.82);
+}
+
+/* Primary Frutiger Aero / Liquid Glass CTA */
+.aero-btn-primary {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(116, 228, 255, 0.95) 0%,
+    rgba(24, 172, 242, 0.95) 49%,
+    rgba(4, 134, 214, 0.97) 51%,
+    rgba(24, 188, 238, 0.95) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 10px 26px rgba(4, 72, 128, 0.28),
+    0 2px 6px rgba(4, 72, 128, 0.18),
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.96),
+    inset 0 -2px 5px rgba(2, 82, 145, 0.3);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 150ms ease;
+}
+
+.aero-btn-primary::before {
+  content: '';
+  position: absolute;
+  inset: 2px 5px auto 5px;
+  height: 45%;
+  border-radius: 9999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.7) 0%,
+    rgba(255, 255, 255, 0.1) 100%
+  );
+  pointer-events: none;
+}
+
+.aero-btn-primary:hover {
+  transform: translateY(-1px) scale(1.02);
+  filter: brightness(1.05);
+}
+
+.aero-btn-primary:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.aero-btn-glass {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(226, 247, 255, 0.72) 52%,
+    rgba(206, 238, 254, 0.78) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 5px 16px rgba(6, 68, 122, 0.16),
+    inset 0 1px 1px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 2px rgba(10, 114, 178, 0.14);
+  transition:
+    transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 140ms ease,
+    filter 140ms ease;
+}
+
+.aero-btn-glass:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+}
+
+.aero-btn-glass:active {
+  transform: translateY(1px) scale(0.97);
+}
+
+/* Liquid Glass progress track & luminous emerald-aqua fill */
+.aero-meter-shell {
+  position: relative;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 68, 118, 0.42) 0%,
+    rgba(16, 102, 158, 0.34) 55%,
+    rgba(36, 140, 194, 0.38) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    0 5px 16px rgba(6, 66, 116, 0.18),
+    inset 0 1.5px 4px rgba(4, 42, 82, 0.36),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.55);
+}
+
+.aero-meter-fill {
+  position: relative;
+  background: linear-gradient(
+    180deg,
+    #d6ff9e 0%,
+    #74e85a 48%,
+    #28c652 52%,
+    #52e690 88%,
+    #a8ffd0 100%
+  );
+  box-shadow:
+    0 0 12px rgba(98, 240, 116, 0.6),
+    inset 0 1px 1px rgba(255, 255, 255, 0.92);
+  transform-origin: left center;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.aero-meter-fill::after {
+  content: '';
+  position: absolute;
+  inset: 1px 2px auto 2px;
+  height: 44%;
+  border-radius: 9999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.68) 0%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  pointer-events: none;
+}
+
+@keyframes aero-level-flash {
+  0% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  35% {
+    transform: scale(1.05);
+    filter: brightness(1.18);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+.animate-aero-pulse {
+  animation: aero-level-flash 360ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes mode-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mode-pulse-ring {
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes mode-hop-nudge {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+.mode-icon-rapid {
+  animation: mode-spin-slow 4.5s linear infinite;
+}
+
+.mode-icon-splash {
+  animation: mode-pulse-ring 1.8s ease-in-out infinite;
+}
+
+.mode-icon-chain {
+  animation: mode-hop-nudge 1.6s ease-in-out infinite;
+}
+
+.aero-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(14, 122, 196, 0.28) transparent;
+}
+
+.aero-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.aero-scroll::-webkit-scrollbar-thumb {
+  background: rgba(14, 122, 196, 0.26);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-aero-pulse,
+  .mode-icon-rapid,
+  .mode-icon-splash,
+  .mode-icon-chain {
+    animation: none;
+  }
+  .aero-meter-fill,
+  .aero-btn-primary,
+  .aero-btn-glass,
+  .liquid-upgrade-btn {
+    transition: none;
+  }
+}
+

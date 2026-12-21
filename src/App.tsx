@@ -1,0 +1,707 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import vistaBackdropSrc from './assets/images/frutiger_aero_serene_sky_1797851340880.jpg';
+import { AeroHud } from './components/AeroHud';
+import { AeroPauseModal } from './components/AeroPauseModal';
+import { AeroTitleOverlay } from './components/AeroTitleOverlay';
+import { UpgradeDrawer } from './components/UpgradeDrawer';
+import {
+  buyOrUpgradeMode,
+  buyPassiveUpgrade,
+  computeProgressState,
+  createInitialWorld,
+  equipMode,
+  findTopmostBubbleIndexAt,
+  getWorldSnapshot,
+  loadSavedGame,
+  popBubbleAt,
+  resetWorldProgress,
+  resizeWorld,
+  saveGame,
+  setRapidPointer,
+  stepWorld,
+  type BubbleWorld,
+  type EquipModeId,
+  type PassiveUpgradeId,
+  type ProgressState,
+  type SavedGameData,
+  type UnlockableModeId,
+} from './game/bubbleEngine';
+import { renderBubbleWorld } from './game/bubbleRenderer';
+import { AeroSoundEngine } from './game/soundEngine';
+
+type GameState = 'title' | 'playing' | 'paused';
+
+const SAVE_FLUSH_INTERVAL_MS = 1000;
+const PROGRESS_SYNC_INTERVAL_MS = 50;
+
+function getInitialGameState(): GameState {
+  if (typeof window === 'undefined') return 'title';
+  const params = new URLSearchParams(window.location.search);
+  return params.get('autostart') === '1' ? 'playing' : 'title';
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+export default function App() {
+  const [initialSave] = useState<SavedGameData>(loadSavedGame);
+  const initialSaveRef = useRef<SavedGameData>(initialSave);
+
+  const [gameState, setGameState] = useState<GameState>(getInitialGameState);
+  const [progress, setProgress] = useState<ProgressState>(() =>
+    computeProgressState(
+      initialSave.pops,
+      initialSave.totalPopped,
+      initialSave.upgrades,
+      initialSave.modes,
+      initialSave.equippedMode
+    )
+  );
+  const [worldSize, setWorldSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? Math.max(320, window.innerWidth) : 1440,
+    height: typeof window !== 'undefined' ? Math.max(320, window.innerHeight) : 900,
+  }));
+  const [pulseKey, setPulseKey] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [isHoveringBubble, setIsHoveringBubble] = useState(false);
+  const [bgFailed, setBgFailed] = useState(false);
+
+  const gameStateRef = useRef<GameState>(gameState);
+  gameStateRef.current = gameState;
+
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const worldRef = useRef<BubbleWorld | null>(null);
+  const soundRef = useRef<AeroSoundEngine | null>(null);
+  const hoveredIdRef = useRef<number | null>(null);
+  const pointerPosRef = useRef<{ x: number; y: number } | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const saveDirtyRef = useRef(false);
+  const lastSaveTimeRef = useRef(0);
+  const lastProgressSyncRef = useRef(0);
+  const restartLoopRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const engine = new AeroSoundEngine();
+    soundRef.current = engine;
+    return () => {
+      engine.dispose();
+      soundRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    document.body.dataset.state = gameState;
+    if (gameState !== 'paused') {
+      restartLoopRef.current?.();
+    }
+  }, [gameState]);
+
+  const flushSave = useCallback((world: BubbleWorld | null = worldRef.current) => {
+    if (!world) return;
+    saveDirtyRef.current = false;
+    lastSaveTimeRef.current = performance.now();
+    saveGame({
+      pops: world.pops,
+      totalPopped: world.totalPopped,
+      upgrades: world.upgrades,
+      modes: world.modes,
+      equippedMode: world.equippedMode,
+    });
+  }, []);
+
+  const releaseRapid = useCallback(() => {
+    activePointerIdRef.current = null;
+    if (worldRef.current) {
+      setRapidPointer(worldRef.current, false);
+    }
+  }, []);
+
+  const handleStart = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    document.body.dataset.state = 'playing';
+    setGameState('playing');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    canvasRef.current?.focus();
+  }, []);
+
+  const handleTogglePause = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    releaseRapid();
+    if (saveDirtyRef.current) {
+      flushSave();
+    }
+    setGameState((prev) => {
+      if (prev === 'playing') return 'paused';
+      if (prev === 'paused') return 'playing';
+      return prev;
+    });
+  }, [flushSave, releaseRapid]);
+
+  const handleToggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      soundRef.current?.setMuted(next);
+      if (!next) {
+        soundRef.current?.unlock();
+        soundRef.current?.playUiClick();
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleDrawer = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    setDrawerOpen((prev) => !prev);
+  }, []);
+
+  const handleBuyPassive = useCallback(
+    (id: PassiveUpgradeId) => {
+      const world = worldRef.current;
+      if (!world || gameStateRef.current !== 'playing') return;
+      const result = buyPassiveUpgrade(world, id);
+      if (!result.purchased) return;
+
+      flushSave(world);
+      lastProgressSyncRef.current = performance.now();
+      setProgress(result.progress);
+      soundRef.current?.playUpgradePurchase();
+    },
+    [flushSave]
+  );
+
+  const handleSelectOrUnlockMode = useCallback(
+    (id: EquipModeId) => {
+      const world = worldRef.current;
+      if (!world || gameStateRef.current !== 'playing') return;
+
+      if (id === 'tap' || world.modes[id] > 0) {
+        if (world.equippedMode === id) return;
+        if (equipMode(world, id)) {
+          releaseRapid();
+          flushSave(world);
+          lastProgressSyncRef.current = performance.now();
+          setProgress(getWorldSnapshot(world));
+          soundRef.current?.playUiClick();
+        }
+        return;
+      }
+
+      const result = buyOrUpgradeMode(world, id);
+      if (!result.purchased) return;
+      flushSave(world);
+      lastProgressSyncRef.current = performance.now();
+      setProgress(result.progress);
+      soundRef.current?.playUpgradePurchase();
+    },
+    [flushSave, releaseRapid]
+  );
+
+  const handleUpgradeMode = useCallback(
+    (id: UnlockableModeId) => {
+      const world = worldRef.current;
+      if (!world || gameStateRef.current !== 'playing') return;
+      const result = buyOrUpgradeMode(world, id);
+      if (!result.purchased) return;
+
+      flushSave(world);
+      lastProgressSyncRef.current = performance.now();
+      setProgress(result.progress);
+      soundRef.current?.playUpgradePurchase();
+    },
+    [flushSave]
+  );
+
+  const handleReset = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    releaseRapid();
+    hoveredIdRef.current = null;
+    setIsHoveringBubble(false);
+    setDrawerOpen(false);
+    const world = worldRef.current;
+    if (world) {
+      const nextProgress = resetWorldProgress(world);
+      flushSave(world);
+      lastProgressSyncRef.current = performance.now();
+      setProgress(nextProgress);
+      setPulseKey(0);
+    }
+    setGameState('playing');
+  }, [flushSave, releaseRapid]);
+
+  const handleReturnToTitle = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    hoveredIdRef.current = null;
+    releaseRapid();
+    if (saveDirtyRef.current) {
+      flushSave();
+    }
+    setIsHoveringBubble(false);
+    setDrawerOpen(false);
+    setGameState('title');
+  }, [flushSave, releaseRapid]);
+
+  // Global keyboard shortcuts, pointer release safety & save flushing
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditableElement(e.target)) return;
+
+      const key = e.key;
+      soundRef.current?.unlock();
+
+      if (gameStateRef.current === 'title' && (key === 'Enter' || key === ' ')) {
+        e.preventDefault();
+        handleStart();
+        return;
+      }
+
+      if (key === 'm' || key === 'M') {
+        e.preventDefault();
+        handleToggleMute();
+        return;
+      }
+
+      if (key === 'p' || key === 'P' || key === 'Escape') {
+        if (gameStateRef.current === 'playing' || gameStateRef.current === 'paused') {
+          e.preventDefault();
+          handleTogglePause();
+        }
+        return;
+      }
+
+      if (gameStateRef.current === 'playing') {
+        if (key === 'u' || key === 'U') {
+          e.preventDefault();
+          handleToggleDrawer();
+        } else if (key === '1') handleBuyPassive('flow');
+        else if (key === '2') handleBuyPassive('value');
+        else if (key === '3') handleBuyPassive('power');
+        else if (key === '4') handleBuyPassive('rarity');
+        else if (key === '5') handleBuyPassive('pins');
+        else if (key === '6') {
+          const eq = worldRef.current?.equippedMode;
+          if (eq && eq !== 'tap') handleUpgradeMode(eq);
+        } else if (key === 'q' || key === 'Q') handleSelectOrUnlockMode('tap');
+        else if (key === 'w' || key === 'W') handleSelectOrUnlockMode('rapid');
+        else if (key === 'e' || key === 'E') handleSelectOrUnlockMode('splash');
+        else if (key === 'r' || key === 'R') handleSelectOrUnlockMode('chain');
+      }
+    };
+
+    const onGlobalPointerUp = (e: PointerEvent) => {
+      if (activePointerIdRef.current === null || e.pointerId === activePointerIdRef.current) {
+        releaseRapid();
+      }
+    };
+
+    const onBlurOrHide = () => {
+      pointerPosRef.current = null;
+      hoveredIdRef.current = null;
+      releaseRapid();
+      setIsHoveringBubble(false);
+      if (saveDirtyRef.current) {
+        flushSave();
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        onBlurOrHide();
+      }
+    };
+
+    const onPageHide = () => {
+      if (saveDirtyRef.current) {
+        flushSave();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerup', onGlobalPointerUp);
+    window.addEventListener('pointercancel', onGlobalPointerUp);
+    window.addEventListener('blur', onBlurOrHide);
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerup', onGlobalPointerUp);
+      window.removeEventListener('pointercancel', onGlobalPointerUp);
+      window.removeEventListener('blur', onBlurOrHide);
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [
+    handleStart,
+    handleToggleMute,
+    handleTogglePause,
+    handleToggleDrawer,
+    handleBuyPassive,
+    handleSelectOrUnlockMode,
+    handleUpgradeMode,
+    releaseRapid,
+    flushSave,
+  ]);
+
+  // Mount isolated 60fps Canvas2D simulation loop once (stops cleanly while paused)
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    const canvas = canvasRef.current;
+    if (!host || !canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reducedMotion = reducedMotionQuery.matches;
+    const onMotionChange = (ev: MediaQueryListEvent) => {
+      reducedMotion = ev.matches;
+    };
+    reducedMotionQuery.addEventListener?.('change', onMotionChange);
+
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const initialRect = host.getBoundingClientRect();
+    const initW = Math.max(320, Math.round(initialRect.width || window.innerWidth));
+    const initH = Math.max(320, Math.round(initialRect.height || window.innerHeight));
+
+    const world = createInitialWorld(initW, initH, initialSaveRef.current);
+    worldRef.current = world;
+
+    const syncCanvasSize = (width: number, height: number) => {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(320, Math.round(width));
+      const h = Math.max(320, Math.round(height));
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      resizeWorld(world, w, h);
+      setWorldSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      if (gameStateRef.current === 'paused') {
+        renderBubbleWorld(ctx, world, {
+          hoveredBubbleId: null,
+          pointerPos: null,
+          reducedMotion,
+        });
+      }
+    };
+
+    syncCanvasSize(initW, initH);
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      syncCanvasSize(entry.contentRect.width, entry.contentRect.height);
+    });
+    resizeObserver.observe(host);
+
+    let rafId = 0;
+    let disposed = false;
+    let lastTimestamp = performance.now();
+    let metaSyncTimer = 0;
+
+    const syncCanvasDataAttributes = () => {
+      canvas.dataset.bubbleCount = String(world.bubbles.length);
+      canvas.dataset.pinCount = String(world.pins.length);
+      canvas.dataset.equippedMode = world.equippedMode;
+      let sample = '';
+      for (let i = world.bubbles.length - 1; i >= 0; i--) {
+        const b = world.bubbles[i];
+        if (b.y > 140 && b.y < world.height - 170 && b.x > 60 && b.x < world.width - 60) {
+          sample = `${Math.round(b.x)},${Math.round(b.y)}`;
+          break;
+        }
+      }
+      canvas.dataset.sampleBubble = sample;
+    };
+
+    syncCanvasDataAttributes();
+
+    const frame = (now: number) => {
+      rafId = 0;
+      if (disposed) return;
+
+      const rawDt = (now - lastTimestamp) / 1000;
+      lastTimestamp = now;
+
+      if (gameStateRef.current === 'paused') {
+        renderBubbleWorld(ctx, world, {
+          hoveredBubbleId: null,
+          pointerPos: null,
+          reducedMotion,
+        });
+        return;
+      }
+
+      const stepRes = stepWorld(
+        world,
+        rawDt,
+        Math.random,
+        gameStateRef.current === 'playing',
+        reducedMotion
+      );
+
+      if (stepRes.soundEvents.length > 0) {
+        soundRef.current?.playEvents(stepRes.soundEvents);
+      }
+
+      if (stepRes.poppedCount > 0) {
+        saveDirtyRef.current = true;
+        if (stepRes.leveledUp) {
+          setPulseKey((k) => k + 1);
+          lastProgressSyncRef.current = now;
+          setProgress(stepRes.progress);
+        } else if (now - lastProgressSyncRef.current >= PROGRESS_SYNC_INTERVAL_MS) {
+          lastProgressSyncRef.current = now;
+          setProgress(stepRes.progress);
+        }
+      }
+
+      if (saveDirtyRef.current && now - lastSaveTimeRef.current >= SAVE_FLUSH_INTERVAL_MS) {
+        flushSave(world);
+      }
+
+      if (gameStateRef.current === 'playing' && pointerPosRef.current) {
+        const idx = findTopmostBubbleIndexAt(
+          world,
+          pointerPosRef.current.x,
+          pointerPosRef.current.y
+        );
+        const nextHoverId = idx >= 0 ? world.bubbles[idx].id : null;
+        if (nextHoverId !== hoveredIdRef.current) {
+          hoveredIdRef.current = nextHoverId;
+          setIsHoveringBubble(nextHoverId !== null);
+        }
+      } else if (hoveredIdRef.current !== null) {
+        hoveredIdRef.current = null;
+        setIsHoveringBubble(false);
+      }
+
+      renderBubbleWorld(ctx, world, {
+        hoveredBubbleId: gameStateRef.current === 'playing' ? hoveredIdRef.current : null,
+        pointerPos: gameStateRef.current === 'playing' ? pointerPosRef.current : null,
+        reducedMotion,
+      });
+
+      metaSyncTimer += Math.min(rawDt, 0.05);
+      if (metaSyncTimer >= 0.2) {
+        metaSyncTimer = 0;
+        syncCanvasDataAttributes();
+      }
+
+      rafId = window.requestAnimationFrame(frame);
+    };
+
+    const startLoop = () => {
+      if (disposed || rafId !== 0) return;
+      lastTimestamp = performance.now();
+      rafId = window.requestAnimationFrame(frame);
+    };
+
+    restartLoopRef.current = startLoop;
+    startLoop();
+
+    return () => {
+      disposed = true;
+      restartLoopRef.current = null;
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+      if (saveDirtyRef.current) {
+        flushSave(world);
+      }
+      resizeObserver.disconnect();
+      reducedMotionQuery.removeEventListener?.('change', onMotionChange);
+    };
+  }, [flushSave]);
+
+  const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    };
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (gameStateRef.current !== 'playing') return;
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
+    const pt = getCanvasPoint(e);
+    if (!pt) return;
+    pointerPosRef.current = pt;
+    const world = worldRef.current;
+    if (world && world.rapid.held) {
+      setRapidPointer(world, true, pt.x, pt.y);
+    }
+  };
+
+  const handleCanvasPointerLeave = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== null && e.pointerId === activePointerIdRef.current) {
+      return;
+    }
+    pointerPosRef.current = null;
+    if (hoveredIdRef.current !== null) {
+      hoveredIdRef.current = null;
+      setIsHoveringBubble(false);
+    }
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if capture was already lost
+      }
+    }
+    releaseRapid();
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (gameStateRef.current !== 'playing') return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const world = worldRef.current;
+    const pt = getCanvasPoint(e);
+    if (!world || !pt) return;
+
+    soundRef.current?.unlock();
+    pointerPosRef.current = pt;
+
+    const isRapidActive = world.equippedMode === 'rapid' && world.modes.rapid > 0;
+    if (isRapidActive) {
+      activePointerIdRef.current = e.pointerId;
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore unsupported capture environments
+      }
+      setRapidPointer(world, true, pt.x, pt.y);
+    }
+
+    const result = popBubbleAt(world, pt.x, pt.y);
+    if (!result.hit) return;
+
+    if (result.soundEvents.length > 0) {
+      soundRef.current?.playEvents(result.soundEvents);
+    }
+
+    if (result.crackedOnly) {
+      return;
+    }
+
+    saveDirtyRef.current = true;
+    const now = performance.now();
+    if (result.leveledUp) {
+      setPulseKey((k) => k + 1);
+      flushSave(world);
+    } else if (now - lastSaveTimeRef.current >= SAVE_FLUSH_INTERVAL_MS) {
+      flushSave(world);
+    }
+    lastProgressSyncRef.current = now;
+    setProgress(result.progress);
+  };
+
+  return (
+    <main className="relative h-screen w-screen overflow-hidden select-none">
+      {/* Layer 0: Calmer sunlit Frutiger Aero sky & minimalist hills vista */}
+      <div
+        className="fixed inset-0 z-0"
+        style={{
+          background:
+            'linear-gradient(180deg, #1b95ec 0%, #63d4ff 48%, #b9f5ff 78%, #85e158 88%, #4ab834 100%)',
+        }}
+        aria-hidden="true"
+      >
+        {!bgFailed && (
+          <img
+            src={vistaBackdropSrc}
+            alt="Serene Frutiger Aero sky and minimalist green hills"
+            referrerPolicy="no-referrer"
+            draggable={false}
+            onError={() => setBgFailed(true)}
+            className="h-full w-full object-cover object-center"
+          />
+        )}
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse at 52% 24%, rgba(255, 255, 255, 0.14) 0%, rgba(168, 238, 255, 0.03) 58%, rgba(8, 76, 130, 0.12) 100%)',
+          }}
+        />
+      </div>
+
+      {/* Layer 1: Isolated 60fps interactive glassy bubble & ceiling-pin physics canvas */}
+      <div ref={canvasHostRef} className="fixed inset-0 z-10">
+        <canvas
+          ref={canvasRef}
+          tabIndex={0}
+          data-testid="bubble-canvas"
+          aria-label="Floating glassy bubbles playfield"
+          onPointerMove={handleCanvasPointerMove}
+          onPointerLeave={handleCanvasPointerLeave}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerUp={handleCanvasPointerUp}
+          onPointerCancel={handleCanvasPointerUp}
+          className={`block h-full w-full touch-none outline-none ${
+            gameState === 'playing' && progress.equippedMode === 'rapid'
+              ? 'cursor-crosshair'
+              : gameState === 'playing' && isHoveringBubble
+                ? 'cursor-pointer'
+                : 'cursor-default'
+          }`}
+        />
+      </div>
+
+      {/* Layer 2: Game Shell Overlays */}
+      {gameState === 'title' && (
+        <AeroTitleOverlay savedPopped={progress.totalPopped} onStart={handleStart} />
+      )}
+
+      {gameState !== 'title' && (
+        <>
+          <AeroHud
+            progress={progress}
+            pulseKey={pulseKey}
+            muted={muted}
+            paused={gameState === 'paused'}
+            onToggleMute={handleToggleMute}
+            onTogglePause={handleTogglePause}
+          />
+          <UpgradeDrawer
+            progress={progress}
+            worldSize={worldSize}
+            open={drawerOpen}
+            onToggleOpen={handleToggleDrawer}
+            onBuyPassive={handleBuyPassive}
+            onSelectOrUnlockMode={handleSelectOrUnlockMode}
+            onUpgradeMode={handleUpgradeMode}
+          />
+        </>
+      )}
+
+      {gameState === 'paused' && (
+        <AeroPauseModal
+          progress={progress}
+          onResume={handleTogglePause}
+          onReset={handleReset}
+          onTitle={handleReturnToTitle}
+        />
+      )}
+    </main>
+  );
+}

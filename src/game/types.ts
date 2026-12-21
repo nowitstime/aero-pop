@@ -1,0 +1,264 @@
+export type PassiveUpgradeId = 'flow' | 'value' | 'power' | 'rarity' | 'pins';
+export type EquipModeId = 'tap' | 'rapid' | 'splash' | 'chain';
+export type UnlockableModeId = Exclude<EquipModeId, 'tap'>;
+export type AnyUpgradeId = PassiveUpgradeId | UnlockableModeId;
+
+export interface UpgradeLevels {
+  flow: number;
+  value: number;
+  power: number;
+  rarity: number;
+  pins: number;
+}
+
+export interface ModeLevels {
+  rapid: number;
+  splash: number;
+  chain: number;
+}
+
+export interface UpgradeConfig {
+  id: AnyUpgradeId;
+  name: string;
+  baseCost: number;
+  growth: number;
+  maxLevel: number;
+}
+
+export interface Bubble {
+  id: number;
+  x: number;
+  y: number;
+  baseX: number;
+  radius: number;
+  vx: number;
+  vy: number;
+  /** Number of times this bubble glanced off a ceiling spike flank (max 2 before guaranteed pass-through) */
+  pinGlances: number;
+  /** Brief grace timer preventing repeated flank collisions or getting stuck near spikes */
+  pinImmuneTimer: number;
+  swayAmp: number;
+  swaySpeed: number;
+  swayPhase: number;
+  wobbleSpeed: number;
+  wobblePhase: number;
+  /** 0 = classic clear aqua glass; > 0..1 = continuous spectrum rarity */
+  rarity: number;
+  /** Base pop payout before global Value multiplier */
+  baseValue: number;
+  /** Multi-health Crystal-Core bubble stats (normal bubbles have hp = maxHp = 1) */
+  hp: number;
+  maxHp: number;
+  hitFlash: number;
+  hitSquash: number;
+  crackSeed: number;
+  hueStart: number;
+  hueSpan: number;
+  colorSpeed: number;
+  colorPhase: number;
+  age: number;
+  scaleIn: number;
+}
+
+export interface CeilingPin {
+  id: number;
+  baseX: number;
+  x: number;
+  length: number;
+  swayAmp: number;
+  swaySpeed: number;
+  swayPhase: number;
+  flash: number;
+}
+
+export interface SplashWave {
+  active: boolean;
+  delay: number;
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  speed: number;
+  damage: number;
+  hitsRemaining: number;
+  hitIds: number[];
+  hue: number;
+  isEcho: boolean;
+}
+
+export interface PendingChainHop {
+  active: boolean;
+  delay: number;
+  hopInterval: number;
+  fromX: number;
+  fromY: number;
+  hopsLeft: number;
+  maxJump: number;
+  damage: number;
+  visitedIds: number[];
+  hue: number;
+}
+
+export interface ChainArc {
+  active: boolean;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  life: number;
+  maxLife: number;
+  hue: number;
+}
+
+export interface RapidBeam {
+  active: boolean;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  life: number;
+  maxLife: number;
+  hue: number;
+}
+
+export interface DropletParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  hue: number;
+}
+
+export interface PopRing {
+  active: boolean;
+  x: number;
+  y: number;
+  startRadius: number;
+  maxRadius: number;
+  life: number;
+  maxLife: number;
+  hue: number;
+  isShockwave: boolean;
+}
+
+export interface FloatingCue {
+  active: boolean;
+  x: number;
+  y: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  text: string;
+  rarity: number;
+  hue: number;
+  isCrystal: boolean;
+}
+
+export interface RapidPointerState {
+  held: boolean;
+  x: number;
+  y: number;
+  cooldown: number;
+  fireFlash: number;
+}
+
+export interface ProgressState {
+  pops: number;
+  totalPopped: number;
+  level: number;
+  popsInLevel: number;
+  levelTarget: number;
+  ratio: number;
+  upgrades: UpgradeLevels;
+  modes: ModeLevels;
+  equippedMode: EquipModeId;
+}
+
+export type SoundEvent =
+  | { type: 'pop'; radius: number; rarity: number; passive: boolean }
+  | { type: 'crystalShatter' }
+  | { type: 'glassClink'; damageRatio: number }
+  | { type: 'pinDeflect' }
+  | { type: 'mode'; mode: 'rapid' | 'splash' | 'chain' }
+  | { type: 'tierComplete' };
+
+export interface PopResult {
+  hit: boolean;
+  popped: boolean;
+  crackedOnly: boolean;
+  wasCrystal: boolean;
+  bubbleRadius?: number;
+  valueEarned: number;
+  rarity: number;
+  leveledUp: boolean;
+  triggeredEffect: EquipModeId;
+  soundEvents: SoundEvent[];
+  progress: ProgressState;
+}
+
+export interface StepResult {
+  poppedCount: number;
+  crackedCount: number;
+  crystalShattered: boolean;
+  chainHopped: boolean;
+  rapidFired: boolean;
+  pinDeflected: boolean;
+  valueEarned: number;
+  highestRarity: number;
+  leveledUp: boolean;
+  soundEvents: SoundEvent[];
+  progress: ProgressState;
+}
+
+export interface BuyUpgradeResult {
+  purchased: boolean;
+  cost: number;
+  newLevel: number;
+  progress: ProgressState;
+}
+
+export interface SavedGameData {
+  pops: number;
+  totalPopped: number;
+  upgrades: UpgradeLevels;
+  modes: ModeLevels;
+  equippedMode: EquipModeId;
+}
+
+export interface BubbleWorld {
+  width: number;
+  height: number;
+  nextId: number;
+  time: number;
+  spawnTimer: number;
+  pops: number;
+  totalPopped: number;
+  cachedLevel: number;
+  cachedTotalPopped: number;
+  upgrades: UpgradeLevels;
+  modes: ModeLevels;
+  equippedMode: EquipModeId;
+  rapid: RapidPointerState;
+  pins: CeilingPin[];
+  bubbles: Bubble[];
+  waves: SplashWave[];
+  waveCursor: number;
+  chainQueue: PendingChainHop[];
+  chainQueueCursor: number;
+  arcs: ChainArc[];
+  arcCursor: number;
+  rapidBeams: RapidBeam[];
+  rapidBeamCursor: number;
+  droplets: DropletParticle[];
+  dropletCursor: number;
+  rings: PopRing[];
+  ringCursor: number;
+  cues: FloatingCue[];
+  cueCursor: number;
+}
+
+export type Rng = () => number;
