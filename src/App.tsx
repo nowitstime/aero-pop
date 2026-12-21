@@ -28,6 +28,11 @@ import {
 } from './game/bubbleEngine';
 import { renderBubbleWorld } from './game/bubbleRenderer';
 import { AeroSoundEngine } from './game/soundEngine';
+import {
+  createPwaController,
+  type PwaController,
+  type PwaStateSnapshot,
+} from './pwa/pwaManager';
 
 type GameState = 'title' | 'playing' | 'paused';
 
@@ -69,6 +74,10 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isHoveringBubble, setIsHoveringBubble] = useState(false);
   const [bgFailed, setBgFailed] = useState(false);
+  const [pwaState, setPwaState] = useState<PwaStateSnapshot>({
+    status: 'idle',
+    canInstall: false,
+  });
 
   const gameStateRef = useRef<GameState>(gameState);
   gameStateRef.current = gameState;
@@ -84,6 +93,7 @@ export default function App() {
   const lastSaveTimeRef = useRef(0);
   const lastProgressSyncRef = useRef(0);
   const restartLoopRef = useRef<(() => void) | null>(null);
+  const pwaRef = useRef<PwaController | null>(null);
 
   useEffect(() => {
     const engine = new AeroSoundEngine();
@@ -91,6 +101,19 @@ export default function App() {
     return () => {
       engine.dispose();
       soundRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = createPwaController({
+      enableServiceWorker: import.meta.env.PROD,
+      onStateChange: (next) => setPwaState(next),
+    });
+    pwaRef.current = controller;
+    setPwaState(controller.getState());
+    return () => {
+      controller.cleanup();
+      pwaRef.current = null;
     };
   }, []);
 
@@ -113,6 +136,39 @@ export default function App() {
       equippedMode: world.equippedMode,
     });
   }, []);
+
+  const handleInstallApp = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    void pwaRef.current?.promptInstall();
+  }, []);
+
+  const handleCheckForUpdates = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    void pwaRef.current?.checkForUpdates();
+  }, []);
+
+  const handleApplyUpdate = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    pwaRef.current?.applyUpdate(() => {
+      if (worldRef.current) {
+        flushSave(worldRef.current);
+      }
+    });
+  }, [flushSave]);
+
+  // Automatically apply waiting updates on the Title Screen so reopening the PWA lands on the latest build
+  useEffect(() => {
+    if (gameState === 'title' && pwaState.status === 'update-ready') {
+      pwaRef.current?.applyUpdate(() => {
+        if (worldRef.current) {
+          flushSave(worldRef.current);
+        }
+      });
+    }
+  }, [gameState, pwaState.status, flushSave]);
 
   const releaseRapid = useCallback(() => {
     activePointerIdRef.current = null;
@@ -669,7 +725,12 @@ export default function App() {
 
       {/* Layer 2: Game Shell Overlays */}
       {gameState === 'title' && (
-        <AeroTitleOverlay savedPopped={progress.totalPopped} onStart={handleStart} />
+        <AeroTitleOverlay
+          savedPopped={progress.totalPopped}
+          canInstall={pwaState.canInstall}
+          onStart={handleStart}
+          onInstall={handleInstallApp}
+        />
       )}
 
       {gameState !== 'title' && (
@@ -694,12 +755,28 @@ export default function App() {
         </>
       )}
 
+      {gameState !== 'title' && pwaState.status === 'update-ready' && (
+        <button
+          type="button"
+          data-testid="pwa-update-toast"
+          onClick={handleApplyUpdate}
+          className="liquid-glass-tray fixed bottom-4 left-4 z-30 flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#054678] transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8]"
+        >
+          <span className="h-2 w-2 rounded-full bg-[#24c668]" aria-hidden="true" />
+          <span>Update ready · Reload</span>
+        </button>
+      )}
+
       {gameState === 'paused' && (
         <AeroPauseModal
           progress={progress}
+          buildId={__APP_BUILD_ID__}
+          updateStatus={pwaState.status}
           onResume={handleTogglePause}
           onReset={handleReset}
           onTitle={handleReturnToTitle}
+          onCheckForUpdates={handleCheckForUpdates}
+          onApplyUpdate={handleApplyUpdate}
         />
       )}
     </main>

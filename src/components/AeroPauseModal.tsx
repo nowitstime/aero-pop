@@ -1,18 +1,42 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { formatCompactNumber, type ProgressState } from '../game/bubbleEngine';
+import type { PwaUpdateStatus } from '../pwa/pwaManager';
 
 interface AeroPauseModalProps {
   progress: ProgressState;
+  buildId: string;
+  updateStatus: PwaUpdateStatus;
   onResume: () => void;
   onReset: () => void;
   onTitle: () => void;
+  onCheckForUpdates: () => void;
+  onApplyUpdate: () => void;
+}
+
+function getUpdateButtonLabel(status: PwaUpdateStatus): string {
+  switch (status) {
+    case 'checking':
+      return 'Checking…';
+    case 'up-to-date':
+      return 'Up to date';
+    case 'update-ready':
+      return 'Update now';
+    case 'updating':
+      return 'Updating…';
+    default:
+      return 'Check Updates';
+  }
 }
 
 export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
   progress,
+  buildId,
+  updateStatus,
   onResume,
   onReset,
   onTitle,
+  onCheckForUpdates,
+  onApplyUpdate,
 }) => {
   const [confirmingReset, setConfirmingReset] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -146,6 +170,35 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
               Title Screen
             </button>
           </div>
+        </div>
+
+        <div className="mt-5 flex items-center justify-between gap-2 border-t border-white/60 pt-3.5 text-[11px] font-medium text-[#1b6594]">
+          <span className="font-mono tabular-nums opacity-85" data-testid="build-id">
+            Build {buildId}
+          </span>
+          {updateStatus !== 'unsupported' && (
+            <button
+              type="button"
+              data-testid="check-updates-btn"
+              disabled={updateStatus === 'checking' || updateStatus === 'updating'}
+              onClick={() => {
+                if (updateStatus === 'update-ready') {
+                  onApplyUpdate();
+                } else {
+                  onCheckForUpdates();
+                }
+              }}
+              className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be] ${
+                updateStatus === 'update-ready'
+                  ? 'cursor-pointer bg-emerald-500/90 text-white hover:bg-emerald-500'
+                  : updateStatus === 'checking' || updateStatus === 'updating'
+                    ? 'cursor-wait bg-white/50 text-[#1b6594]/70'
+                    : 'cursor-pointer bg-white/70 text-[#064a7d] hover:bg-white'
+              }`}
+            >
+              {getUpdateButtonLabel(updateStatus)}
+            </button>
+          )}
         </div>
       </div>
     </div>

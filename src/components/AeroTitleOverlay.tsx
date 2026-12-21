@@ -3,12 +3,16 @@ import { formatCompactNumber } from '../game/bubbleEngine';
 
 interface AeroTitleOverlayProps {
   savedPopped: number;
+  canInstall?: boolean;
   onStart: () => void;
+  onInstall?: () => void;
 }
 
 export const AeroTitleOverlay: React.FC<AeroTitleOverlayProps> = ({
   savedPopped,
+  canInstall = false,
   onStart,
+  onInstall,
 }) => {
   return (
     <div className="fixed inset-0 z-20 flex flex-col items-center justify-between px-6 py-8 sm:py-12 pointer-events-none">
@@ -99,6 +103,20 @@ export const AeroTitleOverlay: React.FC<AeroTitleOverlayProps> = ({
         >
           {savedPopped > 0 ? 'Continue' : 'Play'}
         </button>
+
+        {canInstall && onInstall && (
+          <button
+            type="button"
+            data-testid="pwa-install-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onInstall();
+            }}
+            className="aero-btn-glass mt-3 cursor-pointer rounded-full px-5 py-2 text-xs font-semibold text-[#064a7d] tracking-wide whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            Install App
+          </button>
+        )}
 
         {savedPopped > 0 && (
           <p
