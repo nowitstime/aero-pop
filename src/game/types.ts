@@ -2,6 +2,7 @@ export type PassiveUpgradeId = 'flow' | 'value' | 'power' | 'rarity' | 'pins';
 export type EquipModeId = 'tap' | 'rapid' | 'splash' | 'chain';
 export type UnlockableModeId = Exclude<EquipModeId, 'tap'>;
 export type AnyUpgradeId = PassiveUpgradeId | UnlockableModeId;
+export type BubbleKind = 'normal' | 'crystal' | 'boss';
 
 export interface UpgradeLevels {
   flow: number;
@@ -27,15 +28,16 @@ export interface UpgradeConfig {
 
 export interface Bubble {
   id: number;
+  kind: BubbleKind;
   x: number;
   y: number;
   baseX: number;
   radius: number;
   vx: number;
   vy: number;
-  /** Number of times this bubble glanced off a ceiling spike flank (max 2 before guaranteed pass-through) */
+  /** Number of times this bubble glanced off a star (max 2 before guaranteed pass-through) */
   pinGlances: number;
-  /** Brief grace timer preventing repeated flank collisions or getting stuck near spikes */
+  /** Brief grace timer preventing repeated hits or stalling near stars */
   pinImmuneTimer: number;
   swayAmp: number;
   swaySpeed: number;
@@ -46,7 +48,7 @@ export interface Bubble {
   rarity: number;
   /** Base pop payout before global Value multiplier */
   baseValue: number;
-  /** Multi-health Crystal-Core bubble stats (normal bubbles have hp = maxHp = 1) */
+  /** Multi-health Crystal-Core / Boss bubble stats (normal bubbles have hp = maxHp = 1) */
   hp: number;
   maxHp: number;
   hitFlash: number;
@@ -60,16 +62,27 @@ export interface Bubble {
   scaleIn: number;
 }
 
-export interface CeilingPin {
+export interface SkyStar {
   id: number;
   baseX: number;
+  baseY: number;
   x: number;
-  length: number;
+  y: number;
+  armRadius: number;
+  angle: number;
+  spinSpeed: number;
+  spinBoost: number;
   swayAmp: number;
   swaySpeed: number;
   swayPhase: number;
+  bobAmp: number;
+  bobSpeed: number;
+  bobPhase: number;
   flash: number;
 }
+
+/** Backward-compatible alias */
+export type CeilingPin = SkyStar;
 
 export interface SplashWave {
   active: boolean;
@@ -156,6 +169,7 @@ export interface FloatingCue {
   rarity: number;
   hue: number;
   isCrystal: boolean;
+  isBoss: boolean;
 }
 
 export interface RapidPointerState {
@@ -181,6 +195,8 @@ export interface ProgressState {
 export type SoundEvent =
   | { type: 'pop'; radius: number; rarity: number; passive: boolean }
   | { type: 'crystalShatter' }
+  | { type: 'bossArrival' }
+  | { type: 'bossShatter' }
   | { type: 'glassClink'; damageRatio: number }
   | { type: 'pinDeflect' }
   | { type: 'mode'; mode: 'rapid' | 'splash' | 'chain' }
@@ -191,6 +207,7 @@ export interface PopResult {
   popped: boolean;
   crackedOnly: boolean;
   wasCrystal: boolean;
+  wasBoss: boolean;
   bubbleRadius?: number;
   valueEarned: number;
   rarity: number;
@@ -204,6 +221,8 @@ export interface StepResult {
   poppedCount: number;
   crackedCount: number;
   crystalShattered: boolean;
+  bossSpawned: boolean;
+  bossShattered: boolean;
   chainHopped: boolean;
   rapidFired: boolean;
   pinDeflected: boolean;
@@ -235,6 +254,7 @@ export interface BubbleWorld {
   nextId: number;
   time: number;
   spawnTimer: number;
+  bossTimer: number;
   pops: number;
   totalPopped: number;
   cachedLevel: number;
@@ -243,7 +263,7 @@ export interface BubbleWorld {
   modes: ModeLevels;
   equippedMode: EquipModeId;
   rapid: RapidPointerState;
-  pins: CeilingPin[];
+  pins: SkyStar[];
   bubbles: Bubble[];
   waves: SplashWave[];
   waveCursor: number;

@@ -1,26 +1,32 @@
 import {
   computeLevelFromTotal,
   computeProgressState,
+  getBossBaseValue,
+  getBossHp,
+  getBossSpawnInterval,
   getBubbleLiveHue,
   getBubblePayout,
   getChainBranches,
   getChainJumpRange,
   getChainTargets,
   getCrystalHpRange,
+  getCrystalSpawnChance,
   getPopDamage,
   getRapidBeams,
   getRapidFireRate,
   getRapidReach,
+  getSkyStarArmRadius,
+  getSkyStarCount,
+  getSkyStarDamage,
   getSplashMaxHits,
   getSplashRadius,
   getTargetBubbleCount,
   getUpgradeCost,
   hasSplashEcho,
+  isBossUnlocked,
   isUpgradeMaxed,
   MODE_CONFIGS,
   PASSIVE_UPGRADE_CONFIGS,
-  PIN_HALF_BASE_PX,
-  PIN_LENGTH_PX,
   rollBubbleSpectrum,
 } from './balance';
 import {
@@ -48,9 +54,9 @@ import {
 import { sanitizeNonNegInt } from './storage';
 import type {
   Bubble,
+  BubbleKind,
   BubbleWorld,
   BuyUpgradeResult,
-  CeilingPin,
   EquipModeId,
   ModeLevels,
   PassiveUpgradeId,
@@ -58,6 +64,7 @@ import type {
   ProgressState,
   Rng,
   SavedGameData,
+  SkyStar,
   SoundEvent,
   StepResult,
   UnlockableModeId,
@@ -92,40 +99,56 @@ export function getWorldSnapshot(world: BubbleWorld): ProgressState {
   return snap;
 }
 
+/**
+ * Arranges floating 4-point glass Sky Stars in an airy upper-sky constellation
+ * positioned cleanly beneath the HUD so bubbles drift up into their spinning tips.
+ */
 export function syncCeilingPins(world: BubbleWorld): void {
-  const count = Math.max(0, Math.min(PASSIVE_UPGRADE_CONFIGS.pins.maxLevel, world.upgrades.pins));
+  const count = getSkyStarCount(world.upgrades.pins);
   if (count === 0) {
     world.pins = [];
     return;
   }
 
-  const margin = Math.min(82, world.width * 0.08);
+  const armRadius = getSkyStarArmRadius(world.upgrades.pins);
+  const margin = Math.min(76, Math.max(36, world.width * 0.09));
   const span = Math.max(80, world.width - margin * 2);
-  const nextPins: CeilingPin[] = [];
+  const topBand = Math.max(122, world.height * 0.17);
+  const botBand = Math.max(195, world.height * 0.30);
+  const nextStars: SkyStar[] = [];
 
   for (let i = 0; i < count; i++) {
     const frac = count === 1 ? 0.5 : i / (count - 1);
     const baseX = margin + frac * span;
+    const altOffset = i % 2 === 0 ? 0 : (botBand - topBand) * 0.62;
+    const archOffset = Math.sin(frac * Math.PI) * 18;
+    const baseY = topBand + altOffset + archOffset;
     const prev = world.pins[i];
-    nextPins.push({
+
+    nextStars.push({
       id: i + 1,
       baseX,
+      baseY,
       x: baseX,
-      length: PIN_LENGTH_PX,
-      swayAmp: Math.min(10, Math.max(4, span / Math.max(8, count * 4))),
-      swaySpeed: 0.5 + (i % 4) * 0.12,
-      swayPhase: i * 1.05,
+      y: baseY,
+      armRadius,
+      angle: prev ? prev.angle : i * 0.65,
+      spinSpeed: (i % 2 === 0 ? 1 : -1) * (0.42 + (i % 3) * 0.12),
+      spinBoost: prev ? prev.spinBoost : 0,
+      swayAmp: Math.min(11, Math.max(6, span / Math.max(10, count * 5))),
+      swaySpeed: 0.44 + (i % 4) * 0.09,
+      swayPhase: i * 1.15,
+      bobAmp: 5 + (i % 3) * 2,
+      bobSpeed: 0.72 + (i % 3) * 0.16,
+      bobPhase: i * 0.9,
       flash: prev ? prev.flash : 0,
     });
   }
-  world.pins = nextPins;
+  world.pins = nextStars;
 }
 
 /**
- * Spawns a bubble:
- * - Calm slow drift early; brisk energetic sky stream at high Flow levels.
- * - Higher-value spectrum bubbles bias noticeably smaller like bright jewels.
- * - Multi-HP Crystal-Core bubbles scale smoothly with Pop Power into endgame.
+ * Spawns a regular bubble, sleek micro-jewel, or (at Prism Rarity Lv 3+) a faceted Crystal Orb.
  */
 export function createBubble(
   world: BubbleWorld,
@@ -136,13 +159,14 @@ export function createBubble(
   const spectrum = rollBubbleSpectrum(world.upgrades.rarity, rng);
 
   const snapLevel = getWorldLevel(world);
-  // Gentle 8% crystal chance at Tier 1, scaling up to 24% at endgame
-  const crystalChance = Math.min(0.24, 0.08 + Math.min(12, snapLevel - 1) * 0.013);
-  const isCrystal = rng() < crystalChance;
+  const crystalChance = getCrystalSpawnChance(world.upgrades.rarity);
+  const isCrystal = crystalChance > 0 && rng() < crystalChance;
 
+  const kind: BubbleKind = isCrystal ? 'crystal' : 'normal';
   let maxHp = 1;
   let baseValue = spectrum.baseValue;
   let radius: number;
+  let microSpeedBoost = 1;
 
   if (isCrystal) {
     const powerAnchor = Math.max(1, getPopDamage(world.upgrades.power));
@@ -152,10 +176,16 @@ export function createBubble(
       18,
       (maxHp / powerAnchor) * 1.4 + Math.min(12, world.upgrades.power * 0.45)
     );
-    baseValue = Math.max(5, Math.round((spectrum.baseValue + 2.5) * (2.1 + toughness * 0.85)));
+    baseValue = Math.max(6, Math.round((spectrum.baseValue + 2.0) * (3.2 + toughness * 0.72)));
     const minC = isCompact ? 34 : 40;
-    const maxC = isCompact ? 50 : 62;
+    const maxC = isCompact ? 50 : 60;
     radius = minC + rng() * (maxC - minC);
+  } else if (spectrum.rarity >= 0.65) {
+    // Nimble high-value micro prism jewels
+    const minR = isCompact ? 13 : 15;
+    const maxR = isCompact ? 22 : 26;
+    radius = minR + rng() * (maxR - minR);
+    microSpeedBoost = 1.22;
   } else if (spectrum.rarity > 0) {
     const minR = isCompact ? 16 : 18;
     const maxR = isCompact ? 35 : 43;
@@ -172,15 +202,15 @@ export function createBubble(
   const baseX = margin + rng() * usableWidth;
 
   const sizeNorm = Math.max(0, Math.min(1, (radius - 18) / 42));
-  // Slower serene drift at Lv 0 (26-44 px/s), accelerating up to 3.25x fast endgame rush at Lv 30!
-  const flowBoost = 1 + world.upgrades.flow * 0.075;
-  const crystalSlow = isCrystal ? 0.8 : 1;
-  const vy = (26 + (1 - sizeNorm) * 20 + rng() * 12) * flowBoost * crystalSlow;
+  const flowBoost = 1 + world.upgrades.flow * 0.068;
+  const crystalSlow = isCrystal ? 0.82 : 1;
+  const vy = (26 + (1 - sizeNorm) * 20 + rng() * 12) * flowBoost * crystalSlow * microSpeedBoost;
 
   const y = initialY !== undefined ? initialY : world.height + radius + 10 + rng() * 60;
 
   return {
     id: world.nextId++,
+    kind,
     x: baseX,
     y,
     baseX,
@@ -189,10 +219,10 @@ export function createBubble(
     vy,
     pinGlances: 0,
     pinImmuneTimer: 0,
-    swayAmp: isCrystal ? 7 + rng() * 10 : 10 + rng() * 20,
+    swayAmp: isCrystal ? 7 + rng() * 9 : 10 + rng() * 20,
     swaySpeed: 0.48 + rng() * 0.62,
     swayPhase: rng() * Math.PI * 2,
-    wobbleSpeed: isCrystal ? 1.05 + rng() * 0.45 : 1.5 + rng() * 1.2,
+    wobbleSpeed: isCrystal ? 0.95 + rng() * 0.35 : 1.5 + rng() * 1.2,
     wobblePhase: rng() * Math.PI * 2,
     rarity: spectrum.rarity,
     baseValue,
@@ -201,12 +231,59 @@ export function createBubble(
     hitFlash: 0,
     hitSquash: 0,
     crackSeed: rng() * Math.PI * 2,
-    hueStart: isCrystal && spectrum.rarity === 0 ? 190 : spectrum.hueStart,
-    hueSpan: isCrystal && spectrum.rarity === 0 ? 36 : spectrum.hueSpan,
-    colorSpeed: isCrystal && spectrum.rarity === 0 ? 0.8 : spectrum.colorSpeed,
+    hueStart: isCrystal && spectrum.rarity === 0 ? 192 : spectrum.hueStart,
+    hueSpan: isCrystal && spectrum.rarity === 0 ? 42 : spectrum.hueSpan,
+    colorSpeed: isCrystal && spectrum.rarity === 0 ? 0.85 : spectrum.colorSpeed,
     colorPhase: rng() * Math.PI * 2,
     age: 0,
     scaleIn: initialY !== undefined ? 1 : 0.72,
+  };
+}
+
+/**
+ * Spawns a compact, armored, nimble Sovereign Boss bubble worth a massive jackpot.
+ */
+export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bubble {
+  const isCompact = world.width < 640;
+  const radius = isCompact ? 23 + rng() * 5 : 26 + rng() * 6;
+  const margin = radius + 28;
+  const usableWidth = Math.max(40, world.width - margin * 2);
+  const baseX = margin + rng() * usableWidth;
+
+  const maxHp = getBossHp(world.upgrades.power, world.upgrades.rarity);
+  const baseValue = getBossBaseValue(world.upgrades.rarity, world.upgrades.power);
+  const flowBoost = 1 + world.upgrades.flow * 0.06;
+  const vy = (32 + rng() * 8) * flowBoost * 0.92;
+
+  return {
+    id: world.nextId++,
+    kind: 'boss',
+    x: baseX,
+    y: world.height + radius + 16,
+    baseX,
+    radius,
+    vx: 0,
+    vy,
+    pinGlances: 0,
+    pinImmuneTimer: 0,
+    swayAmp: 16 + rng() * 8,
+    swaySpeed: 1.15 + rng() * 0.4,
+    swayPhase: rng() * Math.PI * 2,
+    wobbleSpeed: 2.1,
+    wobblePhase: rng() * Math.PI * 2,
+    rarity: 0.95,
+    baseValue,
+    hp: maxHp,
+    maxHp,
+    hitFlash: 0,
+    hitSquash: 0,
+    crackSeed: rng() * Math.PI * 2,
+    hueStart: 42,
+    hueSpan: 360,
+    colorSpeed: 2.1,
+    colorPhase: 0,
+    age: 0,
+    scaleIn: 0.68,
   };
 }
 
@@ -261,6 +338,7 @@ export function createInitialWorld(
     nextId: 1,
     time: 0,
     spawnTimer: 0.4,
+    bossTimer: 26,
     pops,
     totalPopped,
     cachedLevel: computeLevelFromTotal(totalPopped).level,
@@ -319,19 +397,21 @@ function damageBubbleAtIndex(
   popped: boolean;
   payout: number;
   wasCrystal: boolean;
+  wasBoss: boolean;
   damageRatio: number;
 } {
   const bubble = world.bubbles[index];
-  const wasCrystal = bubble.maxHp > 1;
+  const wasBoss = bubble.kind === 'boss';
+  const wasCrystal = bubble.kind === 'crystal' || (!wasBoss && bubble.maxHp > 1);
   const liveHue = getBubbleLiveHue(bubble, world.time);
   bubble.hp -= Math.max(1, damage);
 
   if (bubble.hp > 0) {
     bubble.hitFlash = 1;
     bubble.hitSquash = 1;
-    spawnCrackSparks(world, bubble.x, bubble.y, bubble.radius, liveHue, rng);
+    spawnCrackSparks(world, bubble.x, bubble.y, bubble.radius, wasBoss ? 48 : liveHue, rng);
     const damageRatio = (bubble.maxHp - bubble.hp) / Math.max(1, bubble.maxHp);
-    return { bubble, popped: false, payout: 0, wasCrystal, damageRatio };
+    return { bubble, popped: false, payout: 0, wasCrystal, wasBoss, damageRatio };
   }
 
   world.bubbles.splice(index, 1);
@@ -348,9 +428,10 @@ function damageBubbleAtIndex(
     bubble.rarity,
     wasCrystal,
     rng,
-    shockwaveRadius
+    shockwaveRadius,
+    wasBoss
   );
-  return { bubble, popped: true, payout, wasCrystal, damageRatio: 1 };
+  return { bubble, popped: true, payout, wasCrystal, wasBoss, damageRatio: 1 };
 }
 
 export function setRapidPointer(
@@ -364,9 +445,6 @@ export function setRapidPointer(
   if (y !== undefined) world.rapid.y = y;
 }
 
-/**
- * Finds the nearest bubble inside the Rapid sweeping aura around (x, y), optionally excluding IDs.
- */
 function findNearestBubbleInRadius(
   world: BubbleWorld,
   x: number,
@@ -391,6 +469,51 @@ function findNearestBubbleInRadius(
   return bestIdx;
 }
 
+function recordPopOutcome(
+  dmgRes: ReturnType<typeof damageBubbleAtIndex>,
+  soundEvents: SoundEvent[],
+  passivePop: boolean
+): {
+  popped: number;
+  cracked: number;
+  crystalShattered: boolean;
+  bossShattered: boolean;
+  valueEarned: number;
+  rarity: number;
+} {
+  if (dmgRes.popped) {
+    if (dmgRes.wasBoss) {
+      soundEvents.push({ type: 'bossShatter' });
+    } else if (dmgRes.wasCrystal) {
+      soundEvents.push({ type: 'crystalShatter' });
+    } else if (passivePop) {
+      soundEvents.push({
+        type: 'pop',
+        radius: dmgRes.bubble.radius,
+        rarity: dmgRes.bubble.rarity,
+        passive: true,
+      });
+    }
+    return {
+      popped: 1,
+      cracked: 0,
+      crystalShattered: dmgRes.wasCrystal,
+      bossShattered: dmgRes.wasBoss,
+      valueEarned: dmgRes.payout,
+      rarity: dmgRes.bubble.rarity,
+    };
+  }
+  soundEvents.push({ type: 'glassClink', damageRatio: dmgRes.damageRatio });
+  return {
+    popped: 0,
+    cracked: 1,
+    crystalShattered: false,
+    bossShattered: false,
+    valueEarned: 0,
+    rarity: 0,
+  };
+}
+
 function fireRapidVolley(
   world: BubbleWorld,
   x: number,
@@ -402,11 +525,12 @@ function fireRapidVolley(
   poppedCount: number;
   crackedCount: number;
   crystalShattered: boolean;
+  bossShattered: boolean;
   valueEarned: number;
   highestRarity: number;
   firstBubble?: Bubble;
-  firstPopped?: boolean;
   firstWasCrystal?: boolean;
+  firstWasBoss?: boolean;
   soundEvents: SoundEvent[];
 } {
   const reach = getRapidReach(world.modes.rapid);
@@ -419,11 +543,12 @@ function fireRapidVolley(
   let poppedCount = 0;
   let crackedCount = 0;
   let crystalShattered = false;
+  let bossShattered = false;
   let valueEarned = 0;
   let highestRarity = 0;
   let firstBubble: Bubble | undefined;
-  let firstPopped: boolean | undefined;
   let firstWasCrystal: boolean | undefined;
+  let firstWasBoss: boolean | undefined;
 
   for (let shot = 0; shot < beamCount; shot++) {
     let targetIdx = -1;
@@ -432,7 +557,6 @@ function fireRapidVolley(
     } else {
       targetIdx = findNearestBubbleInRadius(world, x, y, reach, chosenIds);
       if (targetIdx === -1 && chosenIds.length > 0) {
-        // Fallback to any remaining surviving bubble (e.g. a tough Crystal) inside reach
         targetIdx = findNearestBubbleInRadius(world, x, y, reach);
       }
     }
@@ -452,22 +576,17 @@ function fireRapidVolley(
     const dmgRes = damageBubbleAtIndex(world, targetIdx, damage, rng);
     if (!firstBubble) {
       firstBubble = dmgRes.bubble;
-      firstPopped = dmgRes.popped;
       firstWasCrystal = dmgRes.wasCrystal;
+      firstWasBoss = dmgRes.wasBoss;
     }
 
-    if (dmgRes.popped) {
-      poppedCount += 1;
-      valueEarned += dmgRes.payout;
-      if (dmgRes.wasCrystal) {
-        crystalShattered = true;
-        soundEvents.push({ type: 'crystalShatter' });
-      }
-      if (dmgRes.bubble.rarity > highestRarity) highestRarity = dmgRes.bubble.rarity;
-    } else {
-      crackedCount += 1;
-      soundEvents.push({ type: 'glassClink', damageRatio: dmgRes.damageRatio });
-    }
+    const out = recordPopOutcome(dmgRes, soundEvents, false);
+    poppedCount += out.popped;
+    crackedCount += out.cracked;
+    valueEarned += out.valueEarned;
+    if (out.crystalShattered) crystalShattered = true;
+    if (out.bossShattered) bossShattered = true;
+    if (out.rarity > highestRarity) highestRarity = out.rarity;
   }
 
   if (fired) {
@@ -482,13 +601,39 @@ function fireRapidVolley(
     poppedCount,
     crackedCount,
     crystalShattered,
+    bossShattered,
     valueEarned,
     highestRarity,
     firstBubble,
-    firstPopped,
     firstWasCrystal,
+    firstWasBoss,
     soundEvents,
   };
+}
+
+function doesStarPierceBubble(star: SkyStar, bubble: Bubble): boolean {
+  const dx = bubble.x - star.x;
+  const dy = bubble.y - star.y;
+  const maxCheck = bubble.radius + star.armRadius + 6;
+  if (dx * dx + dy * dy > maxCheck * maxCheck) return false;
+
+  // Core collision
+  const coreHitR = bubble.radius + star.armRadius * 0.42;
+  if (dx * dx + dy * dy <= coreHitR * coreHitR) return true;
+
+  // 4-point spinning glass tips
+  for (let k = 0; k < 4; k++) {
+    const tipAngle = star.angle + (k * Math.PI) / 2;
+    const tx = star.x + Math.cos(tipAngle) * star.armRadius;
+    const ty = star.y + Math.sin(tipAngle) * star.armRadius;
+    const tdx = bubble.x - tx;
+    const tdy = bubble.y - ty;
+    const tipHitR = bubble.radius + 3;
+    if (tdx * tdx + tdy * tdy <= tipHitR * tipHitR) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function stepWorld(
@@ -507,6 +652,8 @@ export function stepWorld(
       poppedCount: 0,
       crackedCount: 0,
       crystalShattered: false,
+      bossSpawned: false,
+      bossShattered: false,
       chainHopped: false,
       rapidFired: false,
       pinDeflected: false,
@@ -520,25 +667,32 @@ export function stepWorld(
 
   world.time += dt;
 
-  // Update ceiling pins
+  // Update floating 4-point Sky Stars
   const swayScale = reducedMotion ? 0.25 : 1;
+  const spinScale = reducedMotion ? 0.25 : 1;
   for (let i = 0; i < world.pins.length; i++) {
-    const pin = world.pins[i];
-    pin.x =
-      pin.baseX + Math.sin(world.time * pin.swaySpeed + pin.swayPhase) * pin.swayAmp * swayScale;
-    if (pin.flash > 0) pin.flash = Math.max(0, pin.flash - dt * 3.8);
+    const star = world.pins[i];
+    star.x =
+      star.baseX + Math.sin(world.time * star.swaySpeed + star.swayPhase) * star.swayAmp * swayScale;
+    star.y =
+      star.baseY + Math.cos(world.time * star.bobSpeed + star.bobPhase) * star.bobAmp * swayScale;
+    star.angle += (star.spinSpeed + star.spinBoost) * spinScale * dt;
+    if (star.spinBoost > 0) star.spinBoost = Math.max(0, star.spinBoost - dt * 5.2);
+    if (star.flash > 0) star.flash = Math.max(0, star.flash - dt * 3.4);
   }
 
   let poppedCount = 0;
   let crackedCount = 0;
   let crystalShattered = false;
+  let bossSpawned = false;
+  let bossShattered = false;
   let chainHopped = false;
   let rapidFired = false;
   let pinDeflected = false;
   let valueEarned = 0;
   let highestRarity = 0;
 
-  // 1. Reworked Rapid: sweeping Liquid Glass aura auto-locks & zaps nearest bubble(s) inside reach
+  // 1. Rapid sweeping aura auto-locks & zaps nearest bubble(s) inside reach
   if (world.rapid.cooldown > 0) {
     world.rapid.cooldown = Math.max(0, world.rapid.cooldown - dt);
   }
@@ -559,12 +713,13 @@ export function stepWorld(
       crackedCount += volley.crackedCount;
       valueEarned += volley.valueEarned;
       if (volley.crystalShattered) crystalShattered = true;
+      if (volley.bossShattered) bossShattered = true;
       if (volley.highestRarity > highestRarity) highestRarity = volley.highestRarity;
       soundEvents.push(...volley.soundEvents);
     }
   }
 
-  // 2. Advance staged expanding Splash Waves (continue visual expansion until maxRadius even after hits exhausted)
+  // 2. Advance staged expanding Splash Waves (continue visual expansion even after hits exhausted)
   for (let i = 0; i < world.waves.length; i++) {
     const wave = world.waves[i];
     if (!wave.active) continue;
@@ -584,25 +739,13 @@ export function stepWorld(
           wave.hitIds.push(b.id);
           wave.hitsRemaining -= 1;
           const dmgRes = damageBubbleAtIndex(world, bIdx, wave.damage, rng);
-          if (dmgRes.popped) {
-            poppedCount += 1;
-            valueEarned += dmgRes.payout;
-            if (dmgRes.wasCrystal) {
-              crystalShattered = true;
-              soundEvents.push({ type: 'crystalShatter' });
-            } else {
-              soundEvents.push({
-                type: 'pop',
-                radius: dmgRes.bubble.radius,
-                rarity: dmgRes.bubble.rarity,
-                passive: true,
-              });
-            }
-            if (dmgRes.bubble.rarity > highestRarity) highestRarity = dmgRes.bubble.rarity;
-          } else {
-            crackedCount += 1;
-            soundEvents.push({ type: 'glassClink', damageRatio: dmgRes.damageRatio });
-          }
+          const out = recordPopOutcome(dmgRes, soundEvents, true);
+          poppedCount += out.popped;
+          crackedCount += out.cracked;
+          valueEarned += out.valueEarned;
+          if (out.crystalShattered) crystalShattered = true;
+          if (out.bossShattered) bossShattered = true;
+          if (out.rarity > highestRarity) highestRarity = out.rarity;
         }
       }
     }
@@ -611,7 +754,7 @@ export function stepWorld(
     }
   }
 
-  // 3. Advance staged Prism Chain hops (active play only so title screen never scores/pops)
+  // 3. Advance staged Prism Chain hops (active play only)
   if (enableActivePlay) {
     for (let i = 0; i < world.chainQueue.length; i++) {
       const hop = world.chainQueue[i];
@@ -648,18 +791,13 @@ export function stepWorld(
       soundEvents.push({ type: 'mode', mode: 'chain' });
 
       const dmgRes = damageBubbleAtIndex(world, bestIdx, hop.damage, rng);
-      if (dmgRes.popped) {
-        poppedCount += 1;
-        valueEarned += dmgRes.payout;
-        if (dmgRes.wasCrystal) {
-          crystalShattered = true;
-          soundEvents.push({ type: 'crystalShatter' });
-        }
-        if (dmgRes.bubble.rarity > highestRarity) highestRarity = dmgRes.bubble.rarity;
-      } else {
-        crackedCount += 1;
-        soundEvents.push({ type: 'glassClink', damageRatio: dmgRes.damageRatio });
-      }
+      const out = recordPopOutcome(dmgRes, soundEvents, false);
+      poppedCount += out.popped;
+      crackedCount += out.cracked;
+      valueEarned += out.valueEarned;
+      if (out.crystalShattered) crystalShattered = true;
+      if (out.bossShattered) bossShattered = true;
+      if (out.rarity > highestRarity) highestRarity = out.rarity;
 
       hop.hopsLeft -= 1;
       if (hop.hopsLeft > 0) {
@@ -672,13 +810,17 @@ export function stepWorld(
     }
   }
 
-  // 4. Update active bubbles & UNSTICKABLE Ceiling Spike tip-pierce + smooth flank-glide physics
+  // 4. Update active bubbles & UNSTICKABLE 4-Point Sky Star tip-pierce collisions
   const driftScale = reducedMotion ? 0.72 : 1;
+  const starDamage = getSkyStarDamage(world.upgrades.pins, world.upgrades.power);
+  let hasActiveBoss = false;
+
   for (let i = world.bubbles.length - 1; i >= 0; i--) {
     const b = world.bubbles[i];
+    if (b.kind === 'boss') hasActiveBoss = true;
     b.age += dt;
 
-    // Bubbles ALWAYS rise continuously upward (never reversed downward by spikes -> impossible to get stuck!)
+    // Bubbles ALWAYS rise continuously upward (never reversed downward by stars!)
     b.y -= b.vy * driftScale * dt;
 
     if (b.vx !== 0) {
@@ -696,97 +838,42 @@ export function stepWorld(
     }
     if (b.pinImmuneTimer > 0) b.pinImmuneTimer = Math.max(0, b.pinImmuneTimer - dt);
 
-    const targetX = b.baseX + Math.sin(world.time * b.swaySpeed + b.swayPhase) * b.swayAmp * swayScale;
+    const targetX =
+      b.baseX + Math.sin(world.time * b.swaySpeed + b.swayPhase) * b.swayAmp * swayScale;
     b.x = clampX(targetX, b.radius, world.width);
 
-    if (
-      enableActivePlay &&
-      world.pins.length > 0 &&
-      b.pinImmuneTimer <= 0 &&
-      b.y - b.radius <= PIN_LENGTH_PX + 4 &&
-      b.y > -b.radius * 0.4
-    ) {
-      let poppedByPin = false;
+    if (enableActivePlay && world.pins.length > 0 && b.pinImmuneTimer <= 0) {
+      let poppedByStar = false;
 
-      for (let pIdx = 0; pIdx < world.pins.length; pIdx++) {
-        const pin = world.pins[pIdx];
-        const dxTip = b.x - pin.x;
-        const dyTip = b.y - pin.length;
+      for (let sIdx = 0; sIdx < world.pins.length; sIdx++) {
+        const star = world.pins[sIdx];
+        if (!doesStarPierceBubble(star, b)) continue;
 
-        if (Math.abs(dxTip) > b.radius + PIN_HALF_BASE_PX + 4) continue;
+        star.flash = 1;
+        star.spinBoost = 3.2;
 
-        const sizeNorm = Math.max(0, Math.min(1, (b.radius - 18) / 40));
-        // Reliable tip pierce window: rewards aligning with sharp crystal tips & scales slightly with pin density
-        const tipAlignWindow = 6.5 + sizeNorm * 11.5 + Math.min(4, world.upgrades.pins * 0.22);
-        const distToTip = Math.hypot(dxTip, dyTip);
-        const pressedIntoTip =
-          b.y >= pin.length - b.radius * 0.45 &&
-          distToTip <= b.radius - 1.2 &&
-          Math.abs(dxTip) <= tipAlignWindow;
+        const dmgRes = damageBubbleAtIndex(world, i, starDamage, rng);
+        const out = recordPopOutcome(dmgRes, soundEvents, true);
+        poppedCount += out.popped;
+        crackedCount += out.cracked;
+        valueEarned += out.valueEarned;
+        if (out.crystalShattered) crystalShattered = true;
+        if (out.bossShattered) bossShattered = true;
+        if (out.rarity > highestRarity) highestRarity = out.rarity;
 
-        if (pressedIntoTip) {
-          pin.flash = 1;
-          const pinDamage = Math.max(2, getPopDamage(world.upgrades.power));
-          const dmgRes = damageBubbleAtIndex(world, i, pinDamage, rng);
-          if (dmgRes.popped) {
-            poppedCount += 1;
-            valueEarned += dmgRes.payout;
-            if (dmgRes.wasCrystal) {
-              crystalShattered = true;
-              soundEvents.push({ type: 'crystalShatter' });
-            } else {
-              soundEvents.push({
-                type: 'pop',
-                radius: dmgRes.bubble.radius,
-                rarity: dmgRes.bubble.rarity,
-                passive: true,
-              });
-            }
-            if (dmgRes.bubble.rarity > highestRarity) highestRarity = dmgRes.bubble.rarity;
-            poppedByPin = true;
-          } else {
-            // Surviving multi-HP crystal bubble gets clean pass-through grace so it NEVER stalls!
-            crackedCount += 1;
-            b.pinImmuneTimer = 0.7;
-            b.vx = (dxTip >= 0 ? 1 : -1) * 70;
-            soundEvents.push({ type: 'glassClink', damageRatio: dmgRes.damageRatio });
-          }
-          break;
-        }
-
-        // Slanted flank glide (sideways only, ZERO downward push, max 2 glances before guaranteed escape!)
-        const sideSign = dxTip >= 0 ? 1 : -1;
-        const ax = pin.x + sideSign * PIN_HALF_BASE_PX;
-        const ay = 0;
-        const ex = pin.x - ax;
-        const ey = pin.length - ay;
-        const eLenSq = ex * ex + ey * ey;
-        const tProj = Math.max(0, Math.min(1, ((b.x - ax) * ex + (b.y - ay) * ey) / eLenSq));
-        const closestX = ax + ex * tProj;
-        const closestY = ay + ey * tProj;
-
-        const sepDist = Math.hypot(b.x - closestX, b.y - closestY);
-        if (sepDist < b.radius) {
-          if (b.pinGlances >= 2) {
-            // Guaranteed pass-through after 2 glances: impossible to ever pin-trap a bubble!
-            b.pinImmuneTimer = 0.85;
-            break;
-          }
-          const overlap = b.radius - sepDist;
-          b.baseX = clampX(b.baseX + sideSign * (overlap + 2.5), b.radius, world.width);
-          b.x = clampX(b.x + sideSign * (overlap + 2.5), b.radius, world.width);
-          b.vx = sideSign * (115 + (1 - sizeNorm) * 75);
-          b.hitSquash = reducedMotion ? 0 : 0.65;
-          b.pinGlances += 1;
-          b.pinImmuneTimer = 0.16;
-          pin.flash = Math.max(pin.flash, 0.42);
+        if (dmgRes.popped) {
+          poppedByStar = true;
+        } else {
+          // Surviving multi-HP crystal or boss glides past cleanly so nothing ever stalls
+          const dx = b.x - star.x;
+          b.pinImmuneTimer = 0.75;
+          b.vx = (dx >= 0 ? 1 : -1) * 65;
           pinDeflected = true;
-          soundEvents.push({ type: 'pinDeflect' });
-          break;
         }
+        break;
       }
 
-      if (poppedByPin) continue;
+      if (poppedByStar) continue;
     }
 
     if (b.y + b.radius * 1.2 < -8) {
@@ -794,7 +881,7 @@ export function stepWorld(
     }
   }
 
-  // 5. Spawn replacement bubbles: always at 100% real dt regardless of reducedMotion
+  // 5. Spawn replacement bubbles
   const targetCount = getTargetBubbleCount(world.width, world.height, world.upgrades.flow);
   world.spawnTimer -= dt;
   if (world.spawnTimer <= 0 && world.bubbles.length < targetCount) {
@@ -812,12 +899,24 @@ export function stepWorld(
       world.bubbles.push(createBubble(world, rng));
     }
     const flowFactor =
-      1 / (1 + world.upgrades.flow * 0.28 + world.upgrades.flow * world.upgrades.flow * 0.015);
-    const baseDelay = deficit > 3 ? 0.58 + rng() * 0.36 : 1.05 + rng() * 0.55;
-    world.spawnTimer = Math.max(0.04, baseDelay * flowFactor);
+      1 / (1 + world.upgrades.flow * 0.25 + world.upgrades.flow * world.upgrades.flow * 0.012);
+    const baseDelay = deficit > 3 ? 0.62 + rng() * 0.36 : 1.08 + rng() * 0.55;
+    world.spawnTimer = Math.max(0.05, baseDelay * flowFactor);
   }
 
-  // 6. Update pooled visual effects
+  // 6. Spawn periodic Sovereign Boss bubble once Prism Rarity Lv 5+ is unlocked
+  if (enableActivePlay && isBossUnlocked(world.upgrades.rarity) && !hasActiveBoss) {
+    world.bossTimer -= dt;
+    if (world.bossTimer <= 0) {
+      world.bubbles.push(createBossBubble(world, rng));
+      bossSpawned = true;
+      soundEvents.push({ type: 'bossArrival' });
+      const baseInterval = getBossSpawnInterval(world.upgrades.rarity);
+      world.bossTimer = baseInterval * (0.85 + rng() * 0.3);
+    }
+  }
+
+  // 7. Update pooled visual effects
   for (let i = 0; i < world.arcs.length; i++) {
     const arc = world.arcs[i];
     if (!arc.active) continue;
@@ -876,6 +975,8 @@ export function stepWorld(
     poppedCount,
     crackedCount,
     crystalShattered,
+    bossSpawned,
+    bossShattered,
     chainHopped,
     rapidFired,
     pinDeflected,
@@ -920,6 +1021,7 @@ export function popBubbleAt(
         popped: false,
         crackedOnly: false,
         wasCrystal: false,
+        wasBoss: false,
         valueEarned: 0,
         rarity: 0,
         leveledUp: false,
@@ -940,6 +1042,7 @@ export function popBubbleAt(
         popped: false,
         crackedOnly: false,
         wasCrystal: false,
+        wasBoss: false,
         valueEarned: 0,
         rarity: 0,
         leveledUp: false,
@@ -962,6 +1065,7 @@ export function popBubbleAt(
       popped: volley.poppedCount > 0,
       crackedOnly: volley.fired && volley.poppedCount === 0,
       wasCrystal: Boolean(volley.firstWasCrystal),
+      wasBoss: Boolean(volley.firstWasBoss),
       bubbleRadius: volley.firstBubble?.radius,
       valueEarned: volley.valueEarned,
       rarity: volley.highestRarity,
@@ -979,6 +1083,7 @@ export function popBubbleAt(
       popped: false,
       crackedOnly: false,
       wasCrystal: false,
+      wasBoss: false,
       valueEarned: 0,
       rarity: 0,
       leveledUp: false,
@@ -1049,6 +1154,8 @@ export function popBubbleAt(
 
   if (!dmgRes.popped) {
     soundEvents.push({ type: 'glassClink', damageRatio: dmgRes.damageRatio });
+  } else if (dmgRes.wasBoss) {
+    soundEvents.push({ type: 'bossShatter' });
   } else if (dmgRes.wasCrystal) {
     soundEvents.push({ type: 'crystalShatter' });
   } else {
@@ -1063,6 +1170,7 @@ export function popBubbleAt(
     popped: dmgRes.popped,
     crackedOnly: !dmgRes.popped,
     wasCrystal: dmgRes.wasCrystal,
+    wasBoss: dmgRes.wasBoss,
     bubbleRadius: bRadius,
     valueEarned: dmgRes.payout,
     rarity: bRarity,
@@ -1086,6 +1194,10 @@ export function buyPassiveUpgrade(world: BubbleWorld, id: PassiveUpgradeId): Buy
 
   if (id === 'pins') syncCeilingPins(world);
   if (id === 'flow') world.spawnTimer = Math.min(world.spawnTimer, 0.05);
+  if (id === 'rarity' && world.upgrades.rarity === 5) {
+    // Reward unlocking Sovereign Bosses with an excited first arrival soon!
+    world.bossTimer = Math.min(world.bossTimer, 8);
+  }
 
   return {
     purchased: true,
@@ -1132,6 +1244,7 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.modes = { rapid: 0, splash: 0, chain: 0 };
   world.equippedMode = 'tap';
   world.spawnTimer = 0.4;
+  world.bossTimer = 26;
   world.rapid.held = false;
   world.rapid.cooldown = 0;
   world.rapid.fireFlash = 0;

@@ -19,14 +19,11 @@ export const AeroHud: React.FC<AeroHudProps> = ({
   onTogglePause,
 }) => {
   const pct = Math.round(progress.ratio * 100);
-  const hasPins = progress.upgrades.pins > 0;
 
   return (
     <div
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-      className={`fixed inset-x-0 top-3.5 sm:top-5 z-20 pointer-events-none px-4 sm:px-6 transition-transform duration-200 ${
-        hasPins ? 'translate-y-6' : 'translate-y-0'
-      }`}
+      className="fixed inset-x-0 top-3.5 sm:top-5 z-20 pointer-events-none px-4 sm:px-6"
     >
       <div className="relative mx-auto flex max-w-6xl items-start justify-between gap-3 sm:justify-center">
         {/* Minimalist Liquid Glass currency + Tier progress cluster */}

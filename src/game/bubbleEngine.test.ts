@@ -1,24 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BOSS_UNLOCK_RARITY_LEVEL,
   buyOrUpgradeMode,
   buyPassiveUpgrade,
   computeProgressState,
+  createBossBubble,
   createBubble,
   createInitialWorld,
+  CRYSTAL_UNLOCK_RARITY_LEVEL,
   equipMode,
   formatCompactNumber,
   getChainBranches,
   getCrystalHpRange,
+  getCrystalSpawnChance,
   getPopDamage,
   getRapidBeams,
   getRapidFireRate,
   getRapidReach,
+  getSkyStarCount,
   getTargetBubbleCount,
   getUpgradeConfig,
   getUpgradeCost,
   getValueMultiplier,
   hasSplashEcho,
+  isBossUnlocked,
   LEGACY_STORAGE_V1,
   LEGACY_STORAGE_V4,
   loadSavedGame,
@@ -29,6 +35,7 @@ import {
   stepWorld,
   STORAGE_KEY,
   type Bubble,
+  type BubbleKind,
 } from './bubbleEngine';
 
 function createSeededRng(seed = 42): () => number {
@@ -43,11 +50,13 @@ function makeBubble(
   id: number,
   x: number,
   y: number,
-  opts?: { baseValue?: number; hp?: number; radius?: number; vy?: number }
+  opts?: { kind?: BubbleKind; baseValue?: number; hp?: number; radius?: number; vy?: number }
 ): Bubble {
   const hp = opts?.hp ?? 1;
+  const kind: BubbleKind = opts?.kind ?? (hp > 1 ? 'crystal' : 'normal');
   return {
     id,
+    kind,
     x,
     y,
     baseX: x,
@@ -61,16 +70,16 @@ function makeBubble(
     swayPhase: 0,
     wobbleSpeed: 1,
     wobblePhase: 0,
-    rarity: (opts?.baseValue ?? 1) > 1 ? 0.5 : 0,
+    rarity: kind === 'boss' ? 0.95 : (opts?.baseValue ?? 1) > 1 ? 0.5 : 0,
     baseValue: opts?.baseValue ?? 1,
     hp,
     maxHp: hp,
     hitFlash: 0,
     hitSquash: 0,
     crackSeed: 0.5,
-    hueStart: 196,
-    hueSpan: 50,
-    colorSpeed: 1,
+    hueStart: kind === 'boss' ? 42 : 196,
+    hueSpan: kind === 'boss' ? 360 : 50,
+    colorSpeed: kind === 'boss' ? 2.1 : 1,
     colorPhase: 0,
     age: 1,
     scaleIn: 1,
@@ -103,22 +112,30 @@ function withMockLocalStorage(initial: Record<string, string>, fn: () => void): 
   }
 }
 
-test('slower calm start scales to high level caps and huge endgame power', () => {
+test('rebalanced economy scales cleanly across calm start, milestone bonuses, and high caps', () => {
   const startCount = getTargetBubbleCount(1440, 900, 0);
   const endCount = getTargetBubbleCount(1440, 900, 30);
   assert.ok(startCount <= 8, 'game should start calm and unhurried');
-  assert.ok(endCount >= 75, 'endgame Flow Lv 30 should flood the sky with bubbles');
+  assert.ok(endCount >= 75, 'endgame Flow Lv 30 should fill the sky with bubbles');
 
   assert.equal(getUpgradeConfig('flow').maxLevel, 30);
   assert.equal(getUpgradeConfig('value').maxLevel, 30);
   assert.equal(getUpgradeConfig('power').maxLevel, 25);
+  assert.equal(getUpgradeConfig('rarity').maxLevel, 25);
   assert.equal(getUpgradeConfig('pins').maxLevel, 20);
-  assert.equal(getUpgradeConfig('chain').maxLevel, 20);
+  assert.equal(getUpgradeConfig('pins').name, 'Sky Stars');
 
+  // Rebalanced mode unlock pacing
+  assert.ok(getUpgradeCost('rapid', 0) >= 150);
+  assert.ok(getUpgradeCost('splash', 0) >= 500);
+  assert.ok(getUpgradeCost('chain', 0) >= 1800);
+
+  // Compounding Value multiplier with milestone bumps
   assert.equal(getValueMultiplier(0), 1);
-  assert.ok(getValueMultiplier(30) > 300, 'Lv 30 Value multiplier should be huge');
+  assert.ok(getValueMultiplier(30) > 150, 'Lv 30 Value multiplier should be strong (~169x)');
   assert.ok(getPopDamage(25) >= 60, 'Lv 25 Pop Power should crush endgame crystals');
 
+  // Compact number formatting
   assert.equal(formatCompactNumber(950), '950');
   assert.equal(formatCompactNumber(12400), '12.4K');
   assert.equal(formatCompactNumber(2450000), '2.45M');
@@ -126,7 +143,24 @@ test('slower calm start scales to high level caps and huge endgame power', () =>
   assert.equal(formatCompactNumber(Number.NaN), '0');
 });
 
-test('Crystal-Core HP scales above Pop Power at all levels including Lv 12 and Lv 25', () => {
+test('Crystals are gated behind Prism Rarity Lv 3+ and HP stays above Pop Power', () => {
+  assert.equal(getCrystalSpawnChance(0), 0);
+  assert.equal(getCrystalSpawnChance(CRYSTAL_UNLOCK_RARITY_LEVEL - 1), 0);
+  assert.ok(getCrystalSpawnChance(CRYSTAL_UNLOCK_RARITY_LEVEL) > 0);
+
+  const rng = createSeededRng(7);
+  const earlyWorld = createInitialWorld(
+    1440,
+    900,
+    { upgrades: { flow: 0, value: 0, power: 0, rarity: 2, pins: 0 } },
+    rng
+  );
+  for (let i = 0; i < 120; i++) {
+    const b = createBubble(earlyWorld, rng);
+    assert.equal(b.kind, 'normal', 'no Crystals may spawn before Prism Rarity Lv 3');
+    assert.equal(b.maxHp, 1);
+  }
+
   for (const powerLv of [0, 6, 12, 18, 25]) {
     const dmg = getPopDamage(powerLv);
     const { minHp, maxHp } = getCrystalHpRange(powerLv, powerLv + 1);
@@ -135,26 +169,77 @@ test('Crystal-Core HP scales above Pop Power at all levels including Lv 12 and L
   }
 
   // Verify multi-hit cracking emits glassClink with increasing damageRatio then crystalShatter
-  const rng = createSeededRng(7);
-  const world = createInitialWorld(1440, 900, { upgrades: { flow: 0, value: 0, power: 0, rarity: 0, pins: 0 } }, rng);
-  world.bubbles = [makeBubble(1, 500, 400, { hp: 3, baseValue: 10 })];
+  const crystalWorld = createInitialWorld(
+    1440,
+    900,
+    { upgrades: { flow: 0, value: 0, power: 0, rarity: 5, pins: 0 } },
+    rng
+  );
+  crystalWorld.bubbles = [makeBubble(1, 500, 400, { kind: 'crystal', hp: 3, baseValue: 10 })];
 
-  const hit1 = popBubbleAt(world, 500, 400, rng);
+  const hit1 = popBubbleAt(crystalWorld, 500, 400, rng);
   assert.equal(hit1.crackedOnly, true);
   const clink1 = hit1.soundEvents.find((e) => e.type === 'glassClink');
   assert.ok(clink1 && clink1.type === 'glassClink');
   assert.ok(Math.abs(clink1.damageRatio - 1 / 3) < 0.01);
 
-  const hit2 = popBubbleAt(world, 500, 400, rng);
+  const hit2 = popBubbleAt(crystalWorld, 500, 400, rng);
   assert.equal(hit2.crackedOnly, true);
   const clink2 = hit2.soundEvents.find((e) => e.type === 'glassClink');
   assert.ok(clink2 && clink2.type === 'glassClink');
   assert.ok(clink2.damageRatio > clink1.damageRatio);
 
-  const hit3 = popBubbleAt(world, 500, 400, rng);
+  const hit3 = popBubbleAt(crystalWorld, 500, 400, rng);
   assert.equal(hit3.popped, true);
   assert.equal(hit3.wasCrystal, true);
   assert.ok(hit3.soundEvents.some((e) => e.type === 'crystalShatter'));
+});
+
+test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay huge jackpots', () => {
+  assert.equal(isBossUnlocked(BOSS_UNLOCK_RARITY_LEVEL - 1), false);
+  assert.equal(isBossUnlocked(BOSS_UNLOCK_RARITY_LEVEL), true);
+
+  const rng = createSeededRng(44);
+  const lockedWorld = createInitialWorld(
+    1440,
+    900,
+    { upgrades: { flow: 0, value: 0, power: 2, rarity: 4, pins: 0 } },
+    rng
+  );
+  lockedWorld.bossTimer = 0.01;
+  const lockedStep = stepWorld(lockedWorld, 0.04, rng, true);
+  assert.equal(lockedStep.bossSpawned, false);
+
+  const bossWorld = createInitialWorld(
+    1440,
+    900,
+    { upgrades: { flow: 0, value: 0, power: 2, rarity: 5, pins: 0 } },
+    rng
+  );
+  bossWorld.bubbles = [];
+  bossWorld.spawnTimer = 99;
+  bossWorld.bossTimer = 0.01;
+
+  const arrival = stepWorld(bossWorld, 0.04, rng, true);
+  assert.equal(arrival.bossSpawned, true);
+  assert.ok(arrival.soundEvents.some((e) => e.type === 'bossArrival'));
+
+  const boss = bossWorld.bubbles.find((b) => b.kind === 'boss');
+  assert.ok(boss, 'Boss bubble should be spawned');
+  assert.ok(boss.radius <= 32, 'Boss bubble should be compact and nimble');
+  assert.ok(boss.maxHp >= 10, 'Boss bubble should require many hits');
+  assert.ok(boss.baseValue >= 100, 'Boss jackpot should be large');
+
+  // Shatter the boss manually and verify bossShatter sound event
+  const directBoss = createBossBubble(bossWorld, rng);
+  directBoss.x = 600;
+  directBoss.y = 450;
+  directBoss.hp = 1;
+  bossWorld.bubbles = [directBoss];
+  const shatter = popBubbleAt(bossWorld, 600, 450, rng);
+  assert.equal(shatter.wasBoss, true);
+  assert.equal(shatter.popped, true);
+  assert.ok(shatter.soundEvents.some((e) => e.type === 'bossShatter'));
 });
 
 test('reworked Rapid sweeps bubbles inside its aura, enforces click cooldown, and fires multi-beams', () => {
@@ -174,7 +259,6 @@ test('reworked Rapid sweeps bubbles inside its aura, enforces click cooldown, an
   assert.equal(getRapidBeams(14), 3);
   assert.ok(lv1Reach >= 44);
 
-  // Aura auto-lock on hold
   world.bubbles = [
     makeBubble(1, 500 + 35, 450, { radius: 24, baseValue: 2 }),
     makeBubble(2, 500 - 30, 450, { radius: 24, baseValue: 2 }),
@@ -186,11 +270,9 @@ test('reworked Rapid sweeps bubbles inside its aura, enforces click cooldown, an
   assert.equal(step.poppedCount, 1);
   assert.equal(world.bubbles.length, 1);
 
-  // Spam-clicking while cooldown is active must be blocked
   const spamClick = popBubbleAt(world, 500 - 30, 450, rng);
   assert.equal(spamClick.hit, false, 'Rapid click must respect fire cooldown');
 
-  // At Lv 14, a single click fires up to 3 distinct beams
   world.modes.rapid = 14;
   world.rapid.cooldown = 0;
   world.bubbles = [
@@ -263,7 +345,6 @@ test('Splash wave damages nearby bubbles, stays visible after exhausting hits, a
   const activeWaves = world.waves.filter((w) => w.active);
   assert.equal(activeWaves.length, 2, 'Splash Lv 8+ should spawn primary wave and echo wave');
 
-  // Exhaust hits on primary wave manually and verify it stays active visually until maxRadius
   activeWaves[0].hitsRemaining = 0;
   stepWorld(world, 0.02, rng, true);
   assert.equal(activeWaves[0].active, true, 'wave must finish expanding visually after hits exhausted');
@@ -274,28 +355,30 @@ test('Splash wave damages nearby bubbles, stays visible after exhausting hits, a
   assert.equal(world.bubbles.length, 0);
 });
 
-test('enableActivePlay=false prevents Splash, Chain, Rapid, and Pins from popping on title screen', () => {
+test('enableActivePlay=false prevents Splash, Chain, Rapid, Stars, and Bosses from acting on title screen', () => {
   const rng = createSeededRng(31);
   const world = createInitialWorld(
     1440,
     900,
     {
-      upgrades: { flow: 0, value: 0, power: 0, rarity: 0, pins: 10 },
+      upgrades: { flow: 0, value: 0, power: 0, rarity: 5, pins: 10 },
       modes: { rapid: 1, splash: 1, chain: 8 },
       equippedMode: 'chain',
     },
     rng
   );
   world.spawnTimer = 99;
-  const pin = world.pins[3];
-  pin.swayAmp = 0;
+  world.bossTimer = 0.01;
+  const star = world.pins[3];
+  star.swayAmp = 0;
+  star.bobAmp = 0;
   world.bubbles = [
     makeBubble(1, 500, 450),
     makeBubble(2, 560, 450),
-    makeBubble(3, pin.x, 60, { vy: 80 }),
+    makeBubble(3, star.x, star.y + 10, { vy: 80 }),
   ];
 
-  popBubbleAt(world, 500, 450, rng); // queues chain hop
+  popBubbleAt(world, 500, 450, rng);
   world.waves[0].active = true;
   world.waves[0].delay = 0;
   world.waves[0].x = 560;
@@ -311,6 +394,7 @@ test('enableActivePlay=false prevents Splash, Chain, Rapid, and Pins from poppin
   for (let i = 0; i < 12; i++) {
     const step = stepWorld(world, 0.03, rng, false);
     assert.equal(step.poppedCount, 0);
+    assert.equal(step.bossSpawned, false);
     assert.equal(step.soundEvents.length, 0);
   }
   assert.equal(world.pops, beforePops);
@@ -318,8 +402,18 @@ test('enableActivePlay=false prevents Splash, Chain, Rapid, and Pins from poppin
 
 test('reducedMotion preserves full spawnTimer and Rapid cooldown speed', () => {
   const rng = createSeededRng(50);
-  const a = createInitialWorld(1440, 900, { modes: { rapid: 5, splash: 0, chain: 0 }, equippedMode: 'rapid' }, rng);
-  const b = createInitialWorld(1440, 900, { modes: { rapid: 5, splash: 0, chain: 0 }, equippedMode: 'rapid' }, createSeededRng(50));
+  const a = createInitialWorld(
+    1440,
+    900,
+    { modes: { rapid: 5, splash: 0, chain: 0 }, equippedMode: 'rapid' },
+    rng
+  );
+  const b = createInitialWorld(
+    1440,
+    900,
+    { modes: { rapid: 5, splash: 0, chain: 0 }, equippedMode: 'rapid' },
+    createSeededRng(50)
+  );
   a.spawnTimer = 1.0;
   b.spawnTimer = 1.0;
   a.rapid.cooldown = 0.5;
@@ -336,7 +430,12 @@ test('buyPassiveUpgrade, buyOrUpgradeMode, equipMode, and resetWorldProgress wor
   const rng = createSeededRng(99);
   const flowCost = getUpgradeCost('flow', 0);
   const rapidCost = getUpgradeCost('rapid', 0);
-  const world = createInitialWorld(1440, 900, { pops: flowCost + rapidCost + 50, totalPopped: 500 }, rng);
+  const world = createInitialWorld(
+    1440,
+    900,
+    { pops: flowCost + rapidCost + 50, totalPopped: 500 },
+    rng
+  );
 
   assert.equal(equipMode(world, 'rapid'), false, 'cannot equip locked mode');
 
@@ -352,8 +451,7 @@ test('buyPassiveUpgrade, buyOrUpgradeMode, equipMode, and resetWorldProgress wor
   assert.equal(equipMode(world, 'tap'), true);
   assert.equal(world.equippedMode, 'tap');
 
-  // Add active visual effects & huge crystal, then reset
-  world.bubbles.push(makeBubble(999, 500, 400, { hp: 50, baseValue: 500 }));
+  world.bubbles.push(makeBubble(999, 500, 400, { kind: 'boss', hp: 50, baseValue: 500 }));
   world.droplets[0].active = true;
   world.rings[0].active = true;
   world.cues[0].active = true;
@@ -372,8 +470,12 @@ test('buyPassiveUpgrade, buyOrUpgradeMode, equipMode, and resetWorldProgress wor
   assert.ok(world.bubbles.every((b) => b.id !== 999), 'old endgame bubbles must be cleared');
 });
 
-test('Ceiling Spikes pop direct tip hits and NEVER trap bubbles even with dense spikes', () => {
+test('Floating 4-point Sky Stars clear HUD, pierce rising bubbles, and never trap them', () => {
   const rng = createSeededRng(55);
+  assert.equal(getSkyStarCount(0), 0);
+  assert.equal(getSkyStarCount(10), 10);
+  assert.equal(getSkyStarCount(20), 15);
+
   const world = createInitialWorld(
     1440,
     900,
@@ -381,26 +483,34 @@ test('Ceiling Spikes pop direct tip hits and NEVER trap bubbles even with dense 
     rng
   );
   world.spawnTimer = 99;
+  assert.equal(world.pins.length, 13);
+  assert.ok(
+    world.pins.every((s) => s.baseY >= 120),
+    'floating Sky Stars must sit cleanly below the top HUD'
+  );
 
-  const pin = world.pins[4];
-  pin.swayAmp = 0;
-  world.bubbles = [makeBubble(1, pin.x, 68, { radius: 34, vy: 80 })];
+  // Direct hit against a star pops cleanly
+  const star = world.pins[4];
+  star.swayAmp = 0;
+  star.bobAmp = 0;
+  world.bubbles = [makeBubble(1, star.x, star.y + star.armRadius + 16, { radius: 28, vy: 80 })];
   let popped = 0;
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 12; i++) {
     popped += stepWorld(world, 0.03, rng, true).poppedCount;
   }
-  assert.equal(popped, 1, 'direct tip alignment should pop cleanly');
+  assert.equal(popped, 1, 'bubble drifting into a 4-point Sky Star should pop cleanly');
 
+  // Spawn 20 bubbles beneath dense star constellation -> ZERO stuck!
   world.bubbles = [];
   for (let i = 0; i < 20; i++) {
     world.bubbles.push(
-      makeBubble(100 + i, 120 + i * 62, 75, { radius: 18 + (i % 3) * 6, vy: 55 })
+      makeBubble(100 + i, 120 + i * 62, 340, { radius: 18 + (i % 3) * 6, vy: 85 })
     );
   }
-  for (let frame = 0; frame < 90; frame++) {
+  for (let frame = 0; frame < 180; frame++) {
     stepWorld(world, 0.03, rng, true);
   }
-  assert.equal(world.bubbles.length, 0, 'zero bubbles may ever get stuck under dense Ceiling Spikes');
+  assert.equal(world.bubbles.length, 0, 'zero bubbles may ever get stuck around Sky Stars');
 });
 
 test('higher-value spectrum bubbles remain smaller', () => {
@@ -417,7 +527,7 @@ test('higher-value spectrum bubbles remain smaller', () => {
   let rareCount = 0;
   for (let i = 0; i < 160; i++) {
     const b = createBubble(world, rng);
-    if (b.maxHp > 1) continue;
+    if (b.kind !== 'normal') continue;
     if (b.rarity === 0) {
       commonSum += b.radius;
       commonCount++;
@@ -492,7 +602,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
   });
 });
 
-test('resizeWorld clamps bubble positions and re-syncs ceiling pins', () => {
+test('resizeWorld clamps bubble positions and re-syncs Sky Stars', () => {
   const rng = createSeededRng(23);
   const world = createInitialWorld(
     1440,
@@ -507,5 +617,5 @@ test('resizeWorld clamps bubble positions and re-syncs ceiling pins', () => {
   assert.equal(world.height, 700);
   assert.ok(world.bubbles[0].x <= 400 - 25.5 && world.bubbles[0].x >= 25.5);
   assert.equal(world.pins.length, 6);
-  assert.ok(world.pins.every((p) => p.baseX > 0 && p.baseX < 400));
+  assert.ok(world.pins.every((s) => s.baseX > 0 && s.baseX < 400));
 });

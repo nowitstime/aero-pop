@@ -49,6 +49,7 @@ export function createEmptyCue(): FloatingCue {
     rarity: 0,
     hue: 196,
     isCrystal: false,
+    isBoss: false,
   };
 }
 
@@ -127,7 +128,8 @@ export function spawnPopEffects(
   rarity: number,
   isCrystal: boolean,
   rng: Rng = Math.random,
-  shockwaveRadius?: number
+  shockwaveRadius?: number,
+  isBoss = false
 ): void {
   const ring = world.rings[world.ringCursor];
   world.ringCursor = (world.ringCursor + 1) % world.rings.length;
@@ -135,44 +137,59 @@ export function spawnPopEffects(
   ring.x = x;
   ring.y = y;
   ring.startRadius = radius * 0.82;
-  ring.maxRadius = shockwaveRadius ?? radius * (isCrystal ? 1.95 : rarity > 0.35 ? 1.7 : 1.5);
+  ring.maxRadius =
+    shockwaveRadius ?? radius * (isBoss ? 3.2 : isCrystal ? 2.0 : rarity > 0.35 ? 1.7 : 1.5);
   ring.life = 0;
-  ring.maxLife = shockwaveRadius ? 0.38 : isCrystal ? 0.34 : 0.28;
-  ring.hue = hue;
-  ring.isShockwave = Boolean(shockwaveRadius);
+  ring.maxLife = isBoss ? 0.56 : shockwaveRadius ? 0.38 : isCrystal ? 0.34 : 0.28;
+  ring.hue = isBoss ? 48 : hue;
+  ring.isShockwave = Boolean(shockwaveRadius) || isBoss;
 
-  const dropletCount = Math.min(
-    22,
-    Math.max(7, Math.round(radius * 0.22 + rarity * 6 + (isCrystal ? 7 : 0)))
-  );
+  if (isBoss) {
+    const outerRing = world.rings[world.ringCursor];
+    world.ringCursor = (world.ringCursor + 1) % world.rings.length;
+    outerRing.active = true;
+    outerRing.x = x;
+    outerRing.y = y;
+    outerRing.startRadius = radius * 1.1;
+    outerRing.maxRadius = radius * 4.4;
+    outerRing.life = 0;
+    outerRing.maxLife = 0.72;
+    outerRing.hue = 195;
+    outerRing.isShockwave = true;
+  }
+
+  const dropletCount = isBoss
+    ? 30
+    : Math.min(22, Math.max(7, Math.round(radius * 0.22 + rarity * 6 + (isCrystal ? 7 : 0))));
   for (let i = 0; i < dropletCount; i++) {
     const p = world.droplets[world.dropletCursor];
     world.dropletCursor = (world.dropletCursor + 1) % world.droplets.length;
     const angle = (i / dropletCount) * Math.PI * 2 + (rng() - 0.5) * 0.35;
-    const speed = (isCrystal ? 110 : 75) + rng() * 145;
+    const speed = (isBoss ? 145 : isCrystal ? 110 : 75) + rng() * (isBoss ? 185 : 145);
     p.active = true;
     p.x = x + Math.cos(angle) * radius * 0.72;
     p.y = y + Math.sin(angle) * radius * 0.72;
     p.vx = Math.cos(angle) * speed;
     p.vy = Math.sin(angle) * speed - 16;
-    p.radius = (isCrystal ? 2.8 : 2.2) + rng() * 3.2;
+    p.radius = (isBoss ? 3.2 : isCrystal ? 2.8 : 2.2) + rng() * 3.2;
     p.life = 0;
-    p.maxLife = 0.34 + rng() * 0.22;
-    p.hue = (hue + (rng() - 0.5) * 34 + 360) % 360;
+    p.maxLife = (isBoss ? 0.52 : 0.34) + rng() * 0.24;
+    p.hue = isBoss ? (i * 29 + hue) % 360 : (hue + (rng() - 0.5) * 34 + 360) % 360;
   }
 
   const cue = world.cues[world.cueCursor];
   world.cueCursor = (world.cueCursor + 1) % world.cues.length;
   cue.active = true;
-  cue.x = Math.max(28, Math.min(world.width - 28, x));
-  cue.y = Math.max(48, y - radius * 0.15);
-  cue.vy = y < 60 ? 22 : -52;
+  cue.x = Math.max(36, Math.min(world.width - 36, x));
+  cue.y = Math.max(52, y - radius * 0.15);
+  cue.vy = y < 60 ? 22 : isBoss ? -42 : -52;
   cue.life = 0;
-  cue.maxLife = isCrystal || rarity > 0.35 ? 0.82 : 0.62;
+  cue.maxLife = isBoss ? 1.15 : isCrystal || rarity > 0.35 ? 0.82 : 0.62;
   cue.text = `+${formatCompactNumber(payout)}`;
   cue.rarity = rarity;
-  cue.hue = hue;
+  cue.hue = isBoss ? 48 : hue;
   cue.isCrystal = isCrystal;
+  cue.isBoss = isBoss;
 }
 
 export function spawnChainArc(

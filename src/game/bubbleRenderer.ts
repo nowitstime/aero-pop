@@ -2,14 +2,12 @@ import {
   getBubbleLiveHue,
   getRapidFireRate,
   getRapidReach,
-  PIN_HALF_BASE_PX,
-  PIN_LENGTH_PX,
   type Bubble,
   type BubbleWorld,
-  type CeilingPin,
   type ChainArc,
   type RapidBeam,
   type RapidPointerState,
+  type SkyStar,
   type SplashWave,
 } from './bubbleEngine';
 
@@ -28,7 +26,7 @@ interface BubbleSpriteBank {
   baseNormal: HTMLCanvasElement;
   baseHovered: HTMLCanvasElement;
   spectrum: HTMLCanvasElement[];
-  pinSprite: HTMLCanvasElement;
+  starSprite: HTMLCanvasElement;
 }
 
 interface BokehMote {
@@ -218,61 +216,114 @@ function createBubbleSprite(hue: number | null, isHovered: boolean): HTMLCanvasE
   return off;
 }
 
-function createPinSprite(): HTMLCanvasElement {
-  const halfBase = PIN_HALF_BASE_PX;
-  const len = PIN_LENGTH_PX;
-  const w = Math.ceil(halfBase * 2 + 8);
-  const h = len + 6;
+function createStarSprite(): HTMLCanvasElement {
+  const size = 96;
+  const half = size * 0.5;
+  const arm = 38;
+  const waist = 7.8;
+  const diagArm = 14.5;
+  const diagWaist = 5.4;
   const off = document.createElement('canvas');
-  off.width = w;
-  off.height = h;
+  off.width = size;
+  off.height = size;
   const ctx = off.getContext('2d');
   if (!ctx) return off;
 
-  const cx = w * 0.5;
-  const leftGrad = ctx.createLinearGradient(cx - halfBase, 0, cx, len);
-  leftGrad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-  leftGrad.addColorStop(0.65, 'rgba(218, 248, 255, 0.86)');
-  leftGrad.addColorStop(1, 'rgba(255, 255, 255, 0.98)');
+  ctx.translate(half, half);
+
+  // Subtle ambient starlight halo
+  const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, arm * 1.15);
+  halo.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+  halo.addColorStop(0.32, 'rgba(176, 244, 255, 0.34)');
+  halo.addColorStop(1, 'rgba(176, 244, 255, 0)');
   ctx.beginPath();
-  ctx.moveTo(cx - halfBase, 0);
-  ctx.lineTo(cx, 0);
-  ctx.lineTo(cx, len);
-  ctx.closePath();
-  ctx.fillStyle = leftGrad;
+  ctx.arc(0, 0, arm * 1.15, 0, Math.PI * 2);
+  ctx.fillStyle = halo;
   ctx.fill();
 
-  const rightGrad = ctx.createLinearGradient(cx, 0, cx + halfBase, len);
-  rightGrad.addColorStop(0, 'rgba(148, 224, 255, 0.88)');
-  rightGrad.addColorStop(0.6, 'rgba(26, 158, 232, 0.74)');
-  rightGrad.addColorStop(1, 'rgba(196, 246, 255, 0.94)');
-  ctx.beginPath();
-  ctx.moveTo(cx, 0);
-  ctx.lineTo(cx + halfBase, 0);
-  ctx.lineTo(cx, len);
-  ctx.closePath();
-  ctx.fillStyle = rightGrad;
-  ctx.fill();
+  // Soft diagonal secondary 4-point facets
+  ctx.save();
+  ctx.rotate(Math.PI / 4);
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(Math.PI / 2);
+    ctx.beginPath();
+    ctx.moveTo(0, -diagArm);
+    ctx.lineTo(diagWaist, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.fill();
 
-  ctx.beginPath();
-  ctx.moveTo(cx - halfBase, 0);
-  ctx.lineTo(cx, len);
-  ctx.lineTo(cx + halfBase, 0);
-  ctx.strokeStyle = 'rgba(10, 108, 174, 0.48)';
-  ctx.lineWidth = 1.1;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -diagArm);
+    ctx.lineTo(-diagWaist, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(130, 224, 255, 0.52)';
+    ctx.fill();
+  }
+  ctx.restore();
 
-  ctx.beginPath();
-  ctx.moveTo(cx, 1);
-  ctx.lineTo(cx, len - 2);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
+  // Primary 4 faceted crystalline glass points (N / E / S / W)
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 2);
 
+    // Bright sunlit left facet
+    const leftGrad = ctx.createLinearGradient(-waist, 0, 0, -arm);
+    leftGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    leftGrad.addColorStop(0.55, 'rgba(232, 252, 255, 0.92)');
+    leftGrad.addColorStop(1, 'rgba(255, 255, 255, 1)');
+    ctx.beginPath();
+    ctx.moveTo(0, -arm);
+    ctx.lineTo(-waist, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = leftGrad;
+    ctx.fill();
+
+    // Cool sky-aqua shaded right facet
+    const rightGrad = ctx.createLinearGradient(0, -arm, waist, 0);
+    rightGrad.addColorStop(0, 'rgba(216, 250, 255, 0.95)');
+    rightGrad.addColorStop(0.5, 'rgba(72, 198, 248, 0.82)');
+    rightGrad.addColorStop(1, 'rgba(22, 152, 224, 0.72)');
+    ctx.beginPath();
+    ctx.moveTo(0, -arm);
+    ctx.lineTo(waist, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = rightGrad;
+    ctx.fill();
+
+    // Crisp glass edge outline
+    ctx.beginPath();
+    ctx.moveTo(-waist, 0);
+    ctx.lineTo(0, -arm);
+    ctx.lineTo(waist, 0);
+    ctx.strokeStyle = 'rgba(12, 114, 178, 0.42)';
+    ctx.lineWidth = 1.1;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Sharp specular ridge line down each arm
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(0, -arm + 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // Luminous pearl core
+  const core = ctx.createRadialGradient(0, 0, 0, 0, 0, 8.5);
+  core.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  core.addColorStop(0.45, 'rgba(228, 252, 255, 0.92)');
+  core.addColorStop(1, 'rgba(112, 226, 255, 0)');
   ctx.beginPath();
-  ctx.ellipse(cx, 2, halfBase + 1.4, 2.8, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+  ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+  ctx.fillStyle = core;
   ctx.fill();
 
   return off;
@@ -289,7 +340,7 @@ function getSpriteBank(): BubbleSpriteBank {
     baseNormal: createBubbleSprite(null, false),
     baseHovered: createBubbleSprite(null, true),
     spectrum,
-    pinSprite: createPinSprite(),
+    starSprite: createStarSprite(),
   };
   return cachedBank;
 }
@@ -346,6 +397,33 @@ function drawSkyBokeh(
   }
 }
 
+function drawHpBadge(ctx: CanvasRenderingContext2D, text: string, y: number, r: number, warm: boolean): void {
+  const fontSize = Math.max(10, Math.round(r * 0.27));
+  ctx.font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const metrics = ctx.measureText(text);
+  const padX = Math.max(5, fontSize * 0.45);
+  const pillW = Math.max(fontSize * 1.6, metrics.width + padX * 2);
+  const pillH = fontSize + 5;
+  const rx = pillH * 0.5;
+
+  ctx.beginPath();
+  ctx.roundRect(-pillW * 0.5, y - pillH * 0.5, pillW, pillH, rx);
+  ctx.fillStyle = warm ? 'rgba(92, 54, 4, 0.58)' : 'rgba(6, 72, 128, 0.54)';
+  ctx.fill();
+  ctx.strokeStyle = warm ? 'rgba(255, 240, 178, 0.92)' : 'rgba(255, 255, 255, 0.84)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.fillStyle = warm ? '#fff8d4' : '#ffffff';
+  ctx.fillText(text, 0, y + 0.5);
+}
+
+/**
+ * Cut liquid-crystal glass orb: translucent internal octagonal bevel facets,
+ * refractive caustic light beams, pulsing core, fine white fracture rays, and curved HP indicator.
+ */
 function drawCrystalCoreOverlay(
   ctx: CanvasRenderingContext2D,
   bubble: Bubble,
@@ -355,114 +433,111 @@ function drawCrystalCoreOverlay(
   reducedMotion: boolean
 ): void {
   const damageTaken = bubble.maxHp - bubble.hp;
-  const spin = reducedMotion ? 0.35 : time * 0.9 + bubble.crackSeed;
+  const damageRatio = damageTaken / Math.max(1, bubble.maxHp);
+  const drift = reducedMotion ? 0.2 : time * 0.35 + bubble.crackSeed;
 
-  // Thickened double-walled crystal shell ring
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
-  ctx.lineWidth = Math.max(1.6, r * 0.055);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.81, 0, Math.PI * 2);
-  ctx.strokeStyle = `hsla(${liveHue}, 92%, 72%, 0.44)`;
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  // Luminous faceted inner diamond crystal
-  const gemR = r * 0.34;
+  // Clip internal cut-glass planes cleanly to sphere interior
   ctx.save();
-  ctx.rotate(Math.sin(spin) * 0.22);
-
   ctx.beginPath();
-  ctx.moveTo(0, -gemR * 1.18);
-  ctx.lineTo(gemR * 0.88, 0);
-  ctx.lineTo(0, gemR * 1.18);
-  ctx.lineTo(-gemR * 0.88, 0);
-  ctx.closePath();
-  ctx.fillStyle = `hsla(${liveHue}, 96%, 82%, 0.46)`;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
+  ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
+  ctx.clip();
 
-  ctx.beginPath();
-  ctx.moveTo(0, -gemR * 1.18);
-  ctx.lineTo(gemR * 0.88, 0);
-  ctx.lineTo(0, -gemR * 0.14);
-  ctx.lineTo(-gemR * 0.88, 0);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(0, -gemR * 1.18);
-  ctx.lineTo(0, gemR * 1.18);
-  ctx.moveTo(-gemR * 0.88, 0);
-  ctx.lineTo(gemR * 0.88, 0);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
-  ctx.lineWidth = 0.95;
-  ctx.stroke();
+  // Diagonal refractive caustic glass planes
+  ctx.save();
+  ctx.rotate(drift * 0.12 - 0.45);
+  const bandGrad = ctx.createLinearGradient(-r, -r, r, r);
+  bandGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  bandGrad.addColorStop(0.32, 'rgba(255, 255, 255, 0.2)');
+  bandGrad.addColorStop(0.5, `hsla(${(liveHue + 40) % 360}, 95%, 88%, 0.28)`);
+  bandGrad.addColorStop(0.68, 'rgba(255, 255, 255, 0.12)');
+  bandGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = bandGrad;
+  ctx.fillRect(-r, -r * 0.42, r * 2, r * 0.84);
   ctx.restore();
 
-  // Progressive translucent glass fracture cracks when damaged
-  if (damageTaken > 0) {
-    const damageRatio = damageTaken / Math.max(1, bubble.maxHp - 1);
-    const branchCount = Math.min(7, 2 + Math.ceil(damageRatio * 4));
-
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (let i = 0; i < branchCount; i++) {
-      const baseAngle = bubble.crackSeed + i * 1.48 + (i % 2 === 0 ? 0.25 : -0.18);
-      const startR = r * 0.22;
-      const midR = r * (0.48 + (i % 3) * 0.08);
-      const endR = r * Math.min(0.94, 0.62 + damageRatio * 0.3);
-      const kink = (i % 2 === 0 ? 1 : -1) * 0.18;
-
-      const x0 = Math.cos(baseAngle) * startR;
-      const y0 = Math.sin(baseAngle) * startR;
-      const x1 = Math.cos(baseAngle + kink) * midR;
-      const y1 = Math.sin(baseAngle + kink) * midR;
-      const x2 = Math.cos(baseAngle - kink * 0.45) * endR;
-      const y2 = Math.sin(baseAngle - kink * 0.45) * endR;
-
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.strokeStyle = 'rgba(8, 86, 146, 0.46)';
-      ctx.lineWidth = 2.1;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
-      ctx.lineWidth = 1.15;
-      ctx.stroke();
-
-      if (damageRatio >= 0.45) {
-        const fx = x1 + Math.cos(baseAngle + kink * 2.6) * (r * 0.22);
-        const fy = y1 + Math.sin(baseAngle + kink * 2.6) * (r * 0.22);
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(fx, fy);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-        ctx.lineWidth = 0.95;
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
+  // Translucent octagonal cut-glass facet polygon
+  const sides = 8;
+  const outerR = r * 0.84;
+  const innerR = r * 0.5;
+  const phase = bubble.crackSeed + (reducedMotion ? 0 : Math.sin(time * 0.5 + bubble.id) * 0.08);
+  for (let i = 0; i < sides; i++) {
+    const a0 = phase + (i * Math.PI * 2) / sides;
+    const a1 = phase + ((i + 1) * Math.PI * 2) / sides;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+    ctx.lineTo(Math.cos(a0) * outerR, Math.sin(a0) * outerR);
+    ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+    ctx.lineTo(Math.cos(a1) * innerR, Math.sin(a1) * innerR);
+    ctx.closePath();
+    ctx.fillStyle =
+      i % 2 === 0
+        ? `hsla(${(liveHue + i * 14) % 360}, 92%, 90%, 0.14)`
+        : 'rgba(255, 255, 255, 0.06)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
   }
 
-  // HP display: glass bead pips for <= 6 HP, crisp remaining-HP arc + number for huge endgame megacrystals
+  // Luminous pulsing crystal heart (brightens as cracked)
+  const heartPulse = reducedMotion ? 1 : 0.92 + 0.12 * Math.sin(time * 2.6 + bubble.id);
+  const heartR = r * (0.4 + damageRatio * 0.12) * heartPulse;
+  const heartGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, heartR);
+  heartGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.55 + damageRatio * 0.32).toFixed(2)})`);
+  heartGrad.addColorStop(0.5, `hsla(${liveHue}, 95%, 80%, 0.28)`);
+  heartGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.beginPath();
+  ctx.arc(0, 0, heartR, 0, Math.PI * 2);
+  ctx.fillStyle = heartGrad;
+  ctx.fill();
+
+  // Inner frosted crown table
+  ctx.beginPath();
+  for (let i = 0; i < sides; i++) {
+    const a = phase + (i * Math.PI * 2) / sides;
+    const px = Math.cos(a) * innerR;
+    const py = Math.sin(a) * innerR;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.56)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Fine razor-white optical fracture rays when damaged
+  if (damageTaken > 0) {
+    const branchCount = Math.min(8, 2 + Math.ceil(damageRatio * 6));
+    ctx.lineCap = 'round';
+    for (let i = 0; i < branchCount; i++) {
+      const a = bubble.crackSeed + i * 1.43 + (i % 2 === 0 ? 0.22 : -0.15);
+      const midR = r * (0.44 + (i % 3) * 0.08);
+      const endR = r * Math.min(0.95, 0.62 + damageRatio * 0.36);
+      const kink = (i % 2 === 0 ? 1 : -1) * 0.16;
+
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r * 0.12, Math.sin(a) * r * 0.12);
+      ctx.lineTo(Math.cos(a + kink) * midR, Math.sin(a + kink) * midR);
+      ctx.lineTo(Math.cos(a - kink * 0.4) * endR, Math.sin(a - kink * 0.4) * endR);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Crisp double-walled prism shell rim
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+  ctx.lineWidth = Math.max(1.4, r * 0.045);
+  ctx.stroke();
+
+  // HP display: glass bead pips for <= 6 HP, smooth luminous arc + compact frosted badge for > 6 HP
   if (bubble.maxHp <= 6) {
     const spread = Math.min(1.15, (bubble.maxHp - 1) * 0.24);
     const pipR = Math.max(2.3, r * 0.068);
-    const arcR = r * 0.69;
+    const arcR = r * 0.72;
     for (let i = 0; i < bubble.maxHp; i++) {
       const frac = bubble.maxHp === 1 ? 0 : i / (bubble.maxHp - 1) - 0.5;
       const angle = Math.PI * 0.5 + frac * spread;
@@ -475,11 +550,11 @@ function drawCrystalCoreOverlay(
       if (filled) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
         ctx.fill();
-        ctx.strokeStyle = `hsla(${liveHue}, 82%, 44%, 0.7)`;
+        ctx.strokeStyle = `hsla(${liveHue}, 82%, 44%, 0.68)`;
         ctx.lineWidth = 1;
         ctx.stroke();
       } else {
-        ctx.fillStyle = 'rgba(10, 80, 134, 0.24)';
+        ctx.fillStyle = 'rgba(10, 80, 134, 0.26)';
         ctx.fill();
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
         ctx.lineWidth = 0.85;
@@ -488,12 +563,12 @@ function drawCrystalCoreOverlay(
     }
   } else {
     const ratio = Math.max(0, Math.min(1, bubble.hp / bubble.maxHp));
-    const arcR = r * 0.72;
-    const span = Math.PI * 0.62;
+    const arcR = r * 0.76;
+    const span = Math.PI * 0.68;
     const startA = Math.PI * 0.5 - span * 0.5;
     ctx.beginPath();
     ctx.arc(0, 0, arcR, startA, startA + span);
-    ctx.strokeStyle = 'rgba(8, 72, 128, 0.28)';
+    ctx.strokeStyle = 'rgba(8, 72, 128, 0.32)';
     ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
     ctx.stroke();
@@ -505,16 +580,86 @@ function drawCrystalCoreOverlay(
     ctx.lineCap = 'round';
     ctx.stroke();
 
-    const fontSize = Math.max(10, Math.round(r * 0.24));
-    ctx.font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const labelY = r * 0.56;
-    ctx.fillStyle = 'rgba(6, 72, 126, 0.65)';
-    ctx.fillText(String(bubble.hp), 0, labelY + 1);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
-    ctx.fillText(String(bubble.hp), 0, labelY);
+    drawHpBadge(ctx, String(bubble.hp), r * 0.56, r, false);
   }
+}
+
+/**
+ * Compact, radiant Sovereign Boss bubble: golden-prismatic orbital rings,
+ * 4 orbiting crown glints, outer circular HP ring, and high-contrast HP badge.
+ */
+function drawBossOverlay(
+  ctx: CanvasRenderingContext2D,
+  bubble: Bubble,
+  r: number,
+  liveHue: number,
+  time: number,
+  reducedMotion: boolean
+): void {
+  const spinA = reducedMotion ? 0.3 : time * 1.45;
+  const spinB = reducedMotion ? -0.4 : -time * 1.1;
+
+  // Radiant golden-prism ambient aura
+  const aura = ctx.createRadialGradient(0, 0, r * 0.7, 0, 0, r * 1.85);
+  aura.addColorStop(0, 'rgba(255, 240, 168, 0.56)');
+  aura.addColorStop(0.5, `hsla(${liveHue}, 98%, 74%, 0.28)`);
+  aura.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.85, 0, Math.PI * 2);
+  ctx.fillStyle = aura;
+  ctx.fill();
+
+  // Counter-rotating tilted orbital rings
+  ctx.save();
+  ctx.rotate(spinA * 0.45 + 0.35);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 1.38, r * 0.54, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 248, 200, 0.88)';
+  ctx.lineWidth = 1.9;
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.rotate(spinB * 0.45 - 0.55);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 1.32, r * 0.5, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = `hsla(${(liveHue + 45) % 360}, 98%, 82%, 0.82)`;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.restore();
+
+  // 4 orbiting miniature starlight crown points
+  for (let i = 0; i < 4; i++) {
+    const a = spinA + (i * Math.PI) / 2;
+    const ox = Math.cos(a) * r * 1.24;
+    const oy = Math.sin(a) * r * 1.24;
+    const glintR = r * 0.14;
+    ctx.beginPath();
+    ctx.arc(ox, oy, glintR * 0.65, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 252, 224, 0.96)';
+    ctx.fill();
+  }
+
+  // Faceted inner sheen
+  drawCrystalCoreOverlay(ctx, { ...bubble, maxHp: 1, hp: 1 }, r * 0.94, 48, time, reducedMotion);
+
+  // Outer golden-prism HP gauge wrapping around the boss orb
+  const ratio = Math.max(0, Math.min(1, bubble.hp / Math.max(1, bubble.maxHp)));
+  const gaugeR = r * 1.14;
+  ctx.beginPath();
+  ctx.arc(0, 0, gaugeR, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(72, 42, 4, 0.36)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, gaugeR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * ratio);
+  ctx.strokeStyle = 'rgba(255, 240, 148, 0.98)';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  drawHpBadge(ctx, String(bubble.hp), r * 1.22, r * 1.05, true);
 }
 
 function drawGlassyBubble(
@@ -574,7 +719,9 @@ function drawGlassyBubble(
     }
   }
 
-  if (bubble.maxHp > 1) {
+  if (bubble.kind === 'boss') {
+    drawBossOverlay(ctx, bubble, r, liveHue, time, reducedMotion);
+  } else if (bubble.kind === 'crystal' || bubble.maxHp > 1) {
     drawCrystalCoreOverlay(ctx, bubble, r, liveHue, time, reducedMotion);
   }
 
@@ -618,40 +765,36 @@ function drawSplashWaves(ctx: CanvasRenderingContext2D, waves: SplashWave[]): vo
   }
 }
 
-function drawCeilingPins(
+function drawSkyStars(
   ctx: CanvasRenderingContext2D,
   bank: BubbleSpriteBank,
-  width: number,
-  pins: CeilingPin[]
+  stars: SkyStar[]
 ): void {
-  if (pins.length === 0) return;
+  if (stars.length === 0) return;
 
-  ctx.fillStyle = 'rgba(220, 248, 255, 0.56)';
-  ctx.fillRect(0, 0, width, 5);
+  for (let i = 0; i < stars.length; i++) {
+    const star = stars[i];
+    const scale = star.armRadius / 38;
+    const drawSize = bank.starSprite.width * scale;
+    const drawHalf = drawSize * 0.5;
 
-  ctx.beginPath();
-  ctx.moveTo(0, 1);
-  ctx.lineTo(width, 1);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-
-  const halfW = bank.pinSprite.width * 0.5;
-
-  for (let i = 0; i < pins.length; i++) {
-    const pin = pins[i];
-    const x = pin.x;
-    const len = pin.length;
-
-    if (pin.flash > 0.04) {
-      const glowR = 16 + (1 - pin.flash) * 14;
+    if (star.flash > 0.04) {
+      const glowR = star.armRadius * (1.2 + (1 - star.flash) * 0.85);
+      const glow = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, glowR);
+      glow.addColorStop(0, `rgba(255, 255, 255, ${(star.flash * 0.72).toFixed(3)})`);
+      glow.addColorStop(0.5, `rgba(176, 246, 255, ${(star.flash * 0.35).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(176, 246, 255, 0)');
       ctx.beginPath();
-      ctx.arc(x, len - 2, glowR, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(182, 248, 255, ${(pin.flash * 0.52).toFixed(3)})`;
+      ctx.arc(star.x, star.y, glowR, 0, Math.PI * 2);
+      ctx.fillStyle = glow;
       ctx.fill();
     }
 
-    ctx.drawImage(bank.pinSprite, x - halfW, 0);
+    ctx.save();
+    ctx.translate(star.x, star.y);
+    ctx.rotate(star.angle);
+    ctx.drawImage(bank.starSprite, -drawHalf, -drawHalf, drawSize, drawSize);
+    ctx.restore();
   }
 }
 
@@ -862,9 +1005,9 @@ export function renderBubbleWorld(
     );
   }
 
-  // 5. Crystalline Liquid Glass Ceiling Spikes
+  // 5. Floating 4-point glass Sky Stars
   ctx.save();
-  drawCeilingPins(ctx, bank, world.width, world.pins);
+  drawSkyStars(ctx, bank, world.pins);
   ctx.restore();
 
   // 6. Sparkling droplet bursts & glass crack sparks
@@ -905,17 +1048,21 @@ export function renderBubbleWorld(
     const c = world.cues[i];
     if (!c.active) continue;
     const t = c.life / c.maxLife;
-    const alpha = t < 0.18 ? t / 0.18 : 1 - (t - 0.18) / 0.82;
-    const fontSize = c.isCrystal ? 25 : c.rarity >= 0.45 ? 23 : c.rarity > 0 ? 20 : 18;
+    const alpha = t < 0.16 ? t / 0.16 : 1 - (t - 0.16) / 0.84;
+    const fontSize = c.isBoss ? 29 : c.isCrystal ? 25 : c.rarity >= 0.45 ? 23 : c.rarity > 0 ? 20 : 18;
     ctx.font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
 
-    ctx.fillStyle = `rgba(6, 72, 126, ${(alpha * 0.58).toFixed(3)})`;
+    ctx.fillStyle = c.isBoss
+      ? `rgba(110, 62, 4, ${(alpha * 0.72).toFixed(3)})`
+      : `rgba(6, 72, 126, ${(alpha * 0.58).toFixed(3)})`;
     ctx.fillText(c.text, c.x, c.y + 1.5);
-    ctx.fillStyle = c.isCrystal
-      ? `rgba(232, 255, 246, ${alpha.toFixed(3)})`
-      : c.rarity > 0
-        ? `hsla(${c.hue}, 100%, 92%, ${alpha.toFixed(3)})`
-        : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+    ctx.fillStyle = c.isBoss
+      ? `rgba(255, 248, 196, ${alpha.toFixed(3)})`
+      : c.isCrystal
+        ? `rgba(232, 255, 246, ${alpha.toFixed(3)})`
+        : c.rarity > 0
+          ? `hsla(${c.hue}, 100%, 92%, ${alpha.toFixed(3)})`
+          : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
     ctx.fillText(c.text, c.x, c.y);
   }
   ctx.restore();

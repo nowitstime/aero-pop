@@ -15,36 +15,36 @@ export const PASSIVE_UPGRADE_CONFIGS: Record<PassiveUpgradeId, UpgradeConfig> = 
   flow: {
     id: 'flow',
     name: 'Bubble Flow',
-    baseCost: 10,
-    growth: 1.46,
+    baseCost: 12,
+    growth: 1.62,
     maxLevel: 30,
   },
   value: {
     id: 'value',
     name: 'Pop Value',
-    baseCost: 16,
-    growth: 1.54,
+    baseCost: 22,
+    growth: 1.68,
     maxLevel: 30,
   },
   power: {
     id: 'power',
     name: 'Pop Power',
-    baseCost: 22,
-    growth: 1.56,
+    baseCost: 40,
+    growth: 1.66,
     maxLevel: 25,
   },
   rarity: {
     id: 'rarity',
     name: 'Prism Rarity',
-    baseCost: 24,
-    growth: 1.52,
+    baseCost: 45,
+    growth: 1.68,
     maxLevel: 25,
   },
   pins: {
     id: 'pins',
-    name: 'Ceiling Spikes',
-    baseCost: 30,
-    growth: 1.55,
+    name: 'Sky Stars',
+    baseCost: 75,
+    growth: 1.66,
     maxLevel: 20,
   },
 };
@@ -53,22 +53,22 @@ export const MODE_CONFIGS: Record<UnlockableModeId, UpgradeConfig> = {
   rapid: {
     id: 'rapid',
     name: 'Rapid',
-    baseCost: 45,
-    growth: 1.56,
+    baseCost: 180,
+    growth: 1.72,
     maxLevel: 20,
   },
   splash: {
     id: 'splash',
     name: 'Splash',
-    baseCost: 75,
-    growth: 1.58,
+    baseCost: 650,
+    growth: 1.74,
     maxLevel: 20,
   },
   chain: {
     id: 'chain',
     name: 'Chain',
-    baseCost: 110,
-    growth: 1.6,
+    baseCost: 2200,
+    growth: 1.76,
     maxLevel: 20,
   },
 };
@@ -81,6 +81,9 @@ export const PASSIVE_UPGRADE_ORDER: PassiveUpgradeId[] = [
   'pins',
 ];
 export const EQUIP_MODE_ORDER: EquipModeId[] = ['tap', 'rapid', 'splash', 'chain'];
+
+export const CRYSTAL_UNLOCK_RARITY_LEVEL = 3;
+export const BOSS_UNLOCK_RARITY_LEVEL = 5;
 
 export const PIN_LENGTH_PX = 38;
 export const PIN_HALF_BASE_PX = 8.5;
@@ -117,18 +120,32 @@ export function isUpgradeMaxed(id: AnyUpgradeId, currentLevel: number): boolean 
   return currentLevel >= getUpgradeConfig(id).maxLevel;
 }
 
-/** Exponentially compounding Value multiplier: calm at start (1.0x -> 1.22x), massive at Lv 30 (~390x) */
+/**
+ * Simulation-tuned compounding Value multiplier:
+ * 1.17^lv with a crisp ×1.15 milestone bump every 10 levels (~169x at Lv 30).
+ */
 export function getValueMultiplier(valueLevel: number): number {
   const lv = Math.max(0, Math.floor(valueLevel));
   if (lv === 0) return 1;
-  const raw = Math.pow(1.22, lv);
+  const milestone = Math.pow(1.15, Math.floor(lv / 10));
+  const raw = Math.pow(1.17, lv) * milestone;
   return raw < 10 ? Number(raw.toFixed(2)) : raw < 100 ? Number(raw.toFixed(1)) : Math.round(raw);
 }
 
-/** Pop damage per hit: 1 at Lv 0, scales smoothly to 69 at Lv 25 for shattering endgame megacrystals */
+/** Pop damage per hit: 1 at Lv 0, scales smoothly to 69 at Lv 25 for shattering endgame crystals & bosses */
 export function getPopDamage(powerLevel: number): number {
   const lv = Math.max(0, Math.floor(powerLevel));
   return 1 + lv + Math.floor(lv * lv * 0.07);
+}
+
+/**
+ * Crystal Orb spawn chance gated behind Prism Rarity Lv 3+:
+ * 0% at Lv 0..2, starts rare (2.8%) at Lv 3, climbs smoothly to 16% at Lv 25.
+ */
+export function getCrystalSpawnChance(rarityLevel: number): number {
+  const lv = Math.max(0, Math.floor(rarityLevel));
+  if (lv < CRYSTAL_UNLOCK_RARITY_LEVEL) return 0;
+  return Math.min(0.16, 0.028 + (lv - CRYSTAL_UNLOCK_RARITY_LEVEL) * 0.006);
 }
 
 /**
@@ -140,12 +157,55 @@ export function getCrystalHpRange(
   tierLevel: number
 ): { minHp: number; maxHp: number } {
   const powerAnchor = Math.max(1, getPopDamage(powerLevel));
-  const minHp = Math.max(2, Math.round(powerAnchor * 1.35 + 1));
+  const minHp = Math.max(2, Math.round(powerAnchor * 1.45 + 1));
   const maxHp = Math.max(
     minHp + 1,
-    Math.round(powerAnchor * 2.4 + 2 + Math.min(20, Math.max(1, tierLevel)) * 0.25)
+    Math.round(powerAnchor * 2.55 + 2 + Math.min(20, Math.max(1, tierLevel)) * 0.2)
   );
   return { minHp, maxHp };
+}
+
+export function isBossUnlocked(rarityLevel: number): boolean {
+  return Math.max(0, Math.floor(rarityLevel)) >= BOSS_UNLOCK_RARITY_LEVEL;
+}
+
+export function getBossSpawnInterval(rarityLevel: number): number {
+  const lv = Math.max(0, Math.floor(rarityLevel));
+  return Math.max(30, 48 - Math.max(0, lv - BOSS_UNLOCK_RARITY_LEVEL) * 0.8);
+}
+
+export function getBossHp(powerLevel: number, rarityLevel: number): number {
+  const dmg = Math.max(1, getPopDamage(powerLevel));
+  const rarityFactor = Math.min(
+    3.5,
+    Math.max(0, Math.floor(rarityLevel) - BOSS_UNLOCK_RARITY_LEVEL) * 0.18
+  );
+  return Math.max(8, Math.round(dmg * (5.2 + rarityFactor)));
+}
+
+export function getBossBaseValue(rarityLevel: number, powerLevel: number): number {
+  const rar = Math.max(BOSS_UNLOCK_RARITY_LEVEL, Math.floor(rarityLevel));
+  const pow = Math.max(0, Math.floor(powerLevel));
+  const spectrumAnchor = 4 + rar * 2.8 + Math.pow(rar, 1.45) * 0.8;
+  return Math.max(30, Math.round(spectrumAnchor * (16 + Math.min(14, pow * 0.55))));
+}
+
+/** Floating 4-point Sky Star count: airy constellation capped at 15 stars */
+export function getSkyStarCount(pinsLevel: number): number {
+  const lv = Math.max(0, Math.min(PASSIVE_UPGRADE_CONFIGS.pins.maxLevel, Math.floor(pinsLevel)));
+  if (lv === 0) return 0;
+  if (lv <= 10) return lv;
+  return 10 + Math.floor((lv - 10) / 2);
+}
+
+export function getSkyStarArmRadius(pinsLevel: number): number {
+  const lv = Math.max(1, Math.min(PASSIVE_UPGRADE_CONFIGS.pins.maxLevel, Math.floor(pinsLevel)));
+  return Math.round(18 + (lv - 1) * 0.65);
+}
+
+export function getSkyStarDamage(pinsLevel: number, powerLevel: number): number {
+  const lv = Math.max(0, Math.floor(pinsLevel));
+  return Math.max(1, Math.round(getPopDamage(powerLevel) * (0.8 + lv * 0.05)));
 }
 
 /** Reworked Rapid fire rate: calm 1.8/s at Lv 1 -> wild 26/s storm at Lv 20 */
@@ -206,10 +266,10 @@ export function getChainJumpRange(level: number): number {
 
 export function getLevelTarget(level: number): number {
   const safeLevel = Math.max(1, Math.floor(level));
-  if (safeLevel === 1) return 12;
-  if (safeLevel === 2) return 28;
-  if (safeLevel === 3) return 60;
-  return Math.round(48 * Math.pow(1.48, safeLevel - 2));
+  if (safeLevel === 1) return 15;
+  if (safeLevel === 2) return 36;
+  if (safeLevel === 3) return 80;
+  return Math.round(62 * Math.pow(1.52, safeLevel - 2));
 }
 
 export function getBubblePayout(bubble: Bubble, valueLevel: number): number {
@@ -265,14 +325,14 @@ export function computeProgressState(
 }
 
 /**
- * Calm, unhurried start (5-8 bubbles at Lv 0) -> dense, exhilarating bubble storm (up to 96) at Lv 30!
+ * Calm, unhurried start (5-8 bubbles at Lv 0) -> dense, exhilarating bubble storm (up to 92) at Lv 30.
  */
 export function getTargetBubbleCount(width: number, height: number, flowLevel = 0): number {
   const area = Math.max(1, width * height);
   const base = Math.max(5, Math.min(8, Math.round(area / 170000)));
   const lv = Math.max(0, Math.floor(flowLevel));
-  const bonus = Math.round(lv * 2.1 + lv * lv * 0.042);
-  return Math.min(96, base + bonus);
+  const bonus = Math.round(lv * 2.1 + lv * lv * 0.025);
+  return Math.min(92, base + bonus);
 }
 
 export function getBubbleLiveHue(bubble: Bubble, time: number): number {
@@ -301,14 +361,14 @@ export function rollBubbleSpectrum(
     return { rarity: 0, baseValue: 1, hueStart: 196, hueSpan: 0, colorSpeed: 0 };
   }
 
-  const prismChance = Math.min(0.92, 0.22 + (lv - 1) * 0.032);
+  const prismChance = Math.min(0.86, 0.16 + (lv - 1) * 0.029);
   if (rng() > prismChance) {
     return { rarity: 0, baseValue: 1, hueStart: 196, hueSpan: 0, colorSpeed: 0 };
   }
 
-  const maxSpectrum = Math.min(1, 0.22 + (lv - 1) * 0.036);
+  const maxSpectrum = Math.min(1, 0.2 + (lv - 1) * 0.034);
   const rarity = Math.min(1, 0.08 + Math.pow(rng(), 1.38) * (maxSpectrum - 0.08));
-  const rarityScale = 4 + lv * 2.8 + Math.pow(lv, 1.55) * 0.75;
+  const rarityScale = 2.8 + lv * 1.9 + Math.pow(lv, 1.48) * 0.5;
   const baseValue = Math.max(2, Math.round(1 + Math.pow(rarity, 1.72) * rarityScale));
 
   let hueStart: number;

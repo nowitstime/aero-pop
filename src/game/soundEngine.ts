@@ -8,6 +8,8 @@ type ThrottleChannel =
   | 'glassClink'
   | 'pinDeflect'
   | 'crystalShatter'
+  | 'bossArrival'
+  | 'bossShatter'
   | 'tierComplete';
 
 const CHANNEL_COOLDOWNS_MS: Record<ThrottleChannel, number> = {
@@ -18,6 +20,8 @@ const CHANNEL_COOLDOWNS_MS: Record<ThrottleChannel, number> = {
   glassClink: 45,
   pinDeflect: 110,
   crystalShatter: 80,
+  bossArrival: 1500,
+  bossShatter: 220,
   tierComplete: 180,
 };
 
@@ -117,6 +121,10 @@ export class AeroSoundEngine {
           playedTier = true;
           this.playTierComplete();
         }
+      } else if (ev.type === 'bossShatter') {
+        this.playBossShatter();
+      } else if (ev.type === 'bossArrival') {
+        this.playBossArrival();
       } else if (ev.type === 'crystalShatter') {
         if (!playedCrystal) {
           playedCrystal = true;
@@ -261,6 +269,54 @@ export class AeroSoundEngine {
       gain.connect(out);
       osc.start(start);
       osc.stop(start + 0.3);
+    });
+  }
+
+  /** Shimmering glass ascending cue announcing a Sovereign Boss orb */
+  public playBossArrival(): void {
+    const ctx = this.getOrCreateContext(false);
+    if (!ctx || !this.canPlay('bossArrival')) return;
+
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+    const notes = [587.33, 880.0, 1174.66];
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.09;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.045, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(start);
+      osc.stop(start + 0.48);
+    });
+  }
+
+  /** Celebratory Frutiger Aero arpeggiated jackpot chord on shattering a Sovereign Boss orb */
+  public playBossShatter(): void {
+    const ctx = this.getOrCreateContext(false);
+    if (!ctx || !this.canPlay('bossShatter')) return;
+
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.038;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.068, start + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.46);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(start);
+      osc.stop(start + 0.49);
     });
   }
 

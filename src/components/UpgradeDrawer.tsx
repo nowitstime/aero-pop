@@ -1,13 +1,17 @@
 import React from 'react';
 import {
+  BOSS_UNLOCK_RARITY_LEVEL,
+  CRYSTAL_UNLOCK_RARITY_LEVEL,
   EQUIP_MODE_ORDER,
   formatCompactNumber,
   getChainBranches,
   getChainTargets,
+  getCrystalSpawnChance,
   getPopDamage,
   getRapidBeams,
   getRapidFireRate,
   getRapidReach,
+  getSkyStarCount,
   getSplashMaxHits,
   getSplashRadius,
   getTargetBubbleCount,
@@ -154,16 +158,15 @@ function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
   if (id === 'pins') {
     return (
       <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
-        <line x1="3.5" y1="5" x2="20.5" y2="5" stroke="#0a66a8" strokeWidth="1.7" strokeLinecap="round" />
         <path
-          d="M8.5 5L12 19.5L15.5 5H8.5Z"
-          fill="#98e6ff"
-          fillOpacity="0.58"
+          d="M12 2.8L14.3 9.7L21.2 12L14.3 14.3L12 21.2L9.7 14.3L2.8 12L9.7 9.7L12 2.8Z"
+          fill="#a6ebff"
+          fillOpacity="0.62"
           stroke="#0a66a8"
-          strokeWidth="1.6"
+          strokeWidth="1.5"
           strokeLinejoin="round"
         />
-        <line x1="12" y1="5.5" x2="12" y2="17" stroke="#ffffff" strokeWidth="1.3" strokeLinecap="round" />
+        <circle cx="12" cy="12" r="2.1" fill="#ffffff" />
       </svg>
     );
   }
@@ -215,7 +218,8 @@ function getPassiveSummary(
   id: PassiveUpgradeId,
   level: number,
   maxLevel: number,
-  worldSize: { width: number; height: number }
+  worldSize: { width: number; height: number },
+  rarityLevel: number
 ): string {
   const isMax = level >= maxLevel;
   if (id === 'flow') {
@@ -231,20 +235,31 @@ function getPassiveSummary(
   if (id === 'power') {
     const cur = getPopDamage(level);
     const nxt = getPopDamage(level + 1);
-    return isMax ? `${cur} crystal damage (Max)` : `${cur} → ${nxt} hit dmg vs Crystals`;
+    if (isMax) return `${cur} crystal & boss damage (Max)`;
+    return rarityLevel < CRYSTAL_UNLOCK_RARITY_LEVEL
+      ? `${cur} → ${nxt} dmg (Crystals at Rarity Lv ${CRYSTAL_UNLOCK_RARITY_LEVEL})`
+      : `${cur} → ${nxt} hit dmg vs Crystals & Bosses`;
   }
   if (id === 'rarity') {
-    return isMax
-      ? `Prism tier ${level} (Max)`
-      : level === 0
-        ? 'Unlock nimble high-value prism jewels'
-        : `Prism ×${level} → ×${level + 1} spectrum value`;
+    if (isMax) {
+      const pct = Math.round(getCrystalSpawnChance(level) * 100);
+      return `Prism ${level} · ${pct}% Crystal + Bosses (Max)`;
+    }
+    if (level === 0) return 'Unlock nimble high-value Prism Jewels';
+    if (level === CRYSTAL_UNLOCK_RARITY_LEVEL - 1) return 'Next: unlocks faceted Crystal Orbs!';
+    if (level === BOSS_UNLOCK_RARITY_LEVEL - 1) return 'Next: unlocks Sovereign Boss Orbs!';
+    const pct = (getCrystalSpawnChance(level) * 100).toFixed(1).replace(/\.0$/, '');
+    return level >= CRYSTAL_UNLOCK_RARITY_LEVEL
+      ? `Prism ${level} → ${level + 1} · ${pct}% Crystal Orbs`
+      : `Prism ×${level} → ×${level + 1} spectrum value`;
   }
-  return isMax
-    ? `${level} ceiling spikes (Max)`
-    : level === 0
-      ? 'Add swaying crystal spikes up top'
-      : `${level} → ${level + 1} swaying top spikes`;
+  const curStars = getSkyStarCount(level);
+  const nxtStars = getSkyStarCount(level + 1);
+  if (isMax) return `${curStars} floating sky stars (Max)`;
+  if (level === 0) return 'Float 4-point glass stars in upper sky';
+  return curStars === nxtStars
+    ? `${curStars} stars · larger reach & sharper tips`
+    : `${curStars} → ${nxtStars} spinning sky stars`;
 }
 
 export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
@@ -323,9 +338,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
           marginTop: 'env(safe-area-inset-top, 0px)',
           marginBottom: 'env(safe-area-inset-bottom, 0px)',
         }}
-        className={`liquid-glass-panel fixed ${
-          progress.upgrades.pins > 0 ? 'top-[136px] sm:top-[104px]' : 'top-[116px] sm:top-[96px]'
-        } bottom-3 sm:bottom-4 right-3 sm:right-5 z-30 flex w-[calc(100vw-24px)] max-w-[336px] flex-col overflow-hidden rounded-3xl transition-all duration-200 ease-out ${
+        className={`liquid-glass-panel fixed top-[116px] sm:top-[96px] bottom-3 sm:bottom-4 right-3 sm:right-5 z-30 flex w-[calc(100vw-24px)] max-w-[336px] flex-col overflow-hidden rounded-3xl transition-all duration-200 ease-out ${
           open
             ? 'translate-x-0 opacity-100 visible pointer-events-auto'
             : 'translate-x-[112%] opacity-0 invisible pointer-events-none'
@@ -529,7 +542,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
                         </span>
                       </div>
                       <p className="mt-0.5 truncate text-[11px] text-[#18608c]/85 tabular-nums leading-tight">
-                        {getPassiveSummary(id, level, cfg.maxLevel, worldSize)}
+                        {getPassiveSummary(id, level, cfg.maxLevel, worldSize, progress.upgrades.rarity)}
                       </p>
                     </div>
 
