@@ -217,7 +217,7 @@ export function getBossHp(powerLevel: number, rarityLevel: number): number {
     3.5,
     Math.max(0, Math.floor(rarityLevel) - BOSS_UNLOCK_RARITY_LEVEL) * 0.18
   );
-  return Math.max(8, Math.round(dmg * (5.2 + rarityFactor)));
+  return Math.max(13, Math.round(dmg * (8.5 + rarityFactor * 1.5)));
 }
 
 export function getBossBaseValue(rarityLevel: number, powerLevel: number): number {

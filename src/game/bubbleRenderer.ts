@@ -5,6 +5,7 @@ import {
   type Bubble,
   type BubbleWorld,
   type ChainArc,
+  type PopRing,
   type RapidBeam,
   type RapidPointerState,
   type FiredTip,
@@ -29,6 +30,7 @@ interface BubbleSpriteBank {
   spectrum: HTMLCanvasElement[];
   spikeTip: HTMLCanvasElement;
   spikeCore: HTMLCanvasElement;
+  frostSprite: HTMLCanvasElement;
 }
 
 interface BokehMote {
@@ -313,6 +315,7 @@ function getSpriteBank(): BubbleSpriteBank {
     spectrum,
     spikeTip: createSpikeTipSprite(),
     spikeCore: createSpikeCoreSprite(),
+    frostSprite: createFrostSprite(),
   };
   return cachedBank;
 }
@@ -392,66 +395,105 @@ function drawHpBadge(ctx: CanvasRenderingContext2D, text: string, y: number, r: 
   ctx.fillText(text, 0, y + 0.5);
 }
 
+/** Fine etched grain plus feathery ice around the rim, drawn once and reused by every frosted orb */
+function createFrostSprite(): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = SPRITE_SIZE;
+  off.height = SPRITE_SIZE;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+
+  // Small fixed-seed generator so the etching looks identical on every load
+  let seed = 7919;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+
+  const r = SPRITE_RADIUS;
+  ctx.translate(SPRITE_HALF, SPRITE_HALF);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.clip();
+
+  for (let i = 0; i < 5200; i++) {
+    const a = rand() * Math.PI * 2;
+    const dist = Math.sqrt(rand()) * r;
+    const size = 0.6 + rand() * 0.8;
+    ctx.fillStyle =
+      rand() < 0.62
+        ? `rgba(255, 255, 255, ${(0.12 + rand() * 0.26).toFixed(2)})`
+        : `rgba(52, 122, 176, ${(0.05 + rand() * 0.1).toFixed(2)})`;
+    ctx.fillRect(Math.cos(a) * dist, Math.sin(a) * dist, size, size);
+  }
+
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 46; i++) {
+    const a = (i / 46) * Math.PI * 2 + rand() * 0.08;
+    const len = r * (0.16 + rand() * 0.28);
+    ctx.save();
+    ctx.rotate(a);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.6 + rand() * 0.35).toFixed(2)})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.lineTo(r - len, 0);
+    for (let k = 1; k <= 3; k++) {
+      const bx = r - len * (k / 4);
+      const barb = len * 0.24 * (1 - k / 5);
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx - barb, barb);
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx - barb, -barb);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  return off;
+}
+
 /**
- * Frosted glass shielded crystal orb: soft milky translucent sea-glass shell that
- * visibly thins and fractures open with sharp white ice cracks as hits land.
+ * Durable orb in frosted glass: a milky, nearly opaque shell with etched grain and ice
+ * feathering that hides what is behind it, then clears and fractures as hits land.
  */
 function drawCrystalCoreOverlay(
   ctx: CanvasRenderingContext2D,
+  bank: BubbleSpriteBank,
   bubble: Bubble,
   r: number,
-  liveHue: number,
-  time: number,
-  reducedMotion: boolean
+  liveHue: number
 ): void {
   const damageTaken = bubble.maxHp - bubble.hp;
   const damageRatio = damageTaken / Math.max(1, bubble.maxHp);
-  const frostStrength = Math.max(0.28, 1 - damageRatio * 0.62);
+  const frostStrength = Math.max(0.4, 1 - damageRatio * 0.6);
 
-  // Clipped frosted glass finish
   ctx.save();
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.97, 0, Math.PI * 2);
   ctx.clip();
 
-  // Milky frosted radial veil (thicker around perimeter, clears gently when cracked)
-  const frostGrad = ctx.createRadialGradient(
-    -r * 0.14,
-    -r * 0.18,
-    r * 0.08,
-    0,
-    0,
-    r * 0.98
-  );
-  frostGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.28 * frostStrength).toFixed(3)})`);
-  frostGrad.addColorStop(0.54, `rgba(232, 248, 255, ${(0.44 * frostStrength).toFixed(3)})`);
-  frostGrad.addColorStop(0.84, `rgba(208, 240, 255, ${(0.62 * frostStrength).toFixed(3)})`);
-  frostGrad.addColorStop(1, `rgba(255, 255, 255, ${(0.76 * frostStrength).toFixed(3)})`);
+  // Milky tinted body, diffuse light from the upper left and soft shade at the lower right
+  const frostGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.4, r * 0.05, 0, 0, r);
+  frostGrad.addColorStop(0, `hsla(${liveHue}, 60%, 98%, ${(0.94 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(0.5, `hsla(${liveHue}, 58%, 90%, ${(0.84 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(0.85, `hsla(${liveHue}, 54%, 72%, ${(0.88 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(1, `hsla(${liveHue}, 54%, 82%, ${(0.94 * frostStrength).toFixed(3)})`);
   ctx.fillStyle = frostGrad;
   ctx.fillRect(-r, -r, r * 2, r * 2);
 
-  // Subtle icy-glass frost grain flecks near outer rim (deterministic per bubble)
-  for (let i = 0; i < 14; i++) {
-    const a = bubble.crackSeed * 2.1 + i * 2.39996;
-    const dist = r * (0.48 + ((i * 37) % 100) / 245);
-    const fx = Math.cos(a) * dist;
-    const fy = Math.sin(a) * dist;
-    const fr = Math.max(1.1, r * (0.03 + ((i * 19) % 10) * 0.004));
-    ctx.beginPath();
-    ctx.arc(fx, fy, fr, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${(0.34 * frostStrength).toFixed(3)})`;
-    ctx.fill();
-  }
-
-  // Soft glossy sheen band over frosted glass so it still reads as wet Aero glass
-  const bandPulse = reducedMotion ? 0 : Math.sin(time * 1.4 + bubble.id) * r * 0.06;
+  const half = (SPRITE_HALF / SPRITE_RADIUS) * r;
   ctx.save();
-  ctx.rotate(-0.62);
-  ctx.beginPath();
-  ctx.ellipse(bandPulse, -r * 0.56, r * 0.62, r * 0.16, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
-  ctx.fill();
+  ctx.rotate(bubble.crackSeed);
+  ctx.globalAlpha *= frostStrength;
+  ctx.drawImage(bank.frostSprite, -half, -half, half * 2, half * 2);
   ctx.restore();
+
+  // Wide, blurred highlight: frosted glass scatters light instead of showing a sharp glint
+  const sheen = ctx.createRadialGradient(-r * 0.36, -r * 0.44, 0, -r * 0.36, -r * 0.44, r * 0.62);
+  sheen.addColorStop(0, `rgba(255, 255, 255, ${(0.85 * frostStrength).toFixed(3)})`);
+  sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(-r, -r, r * 2, r * 2);
 
   // Sharp translucent ice cracks & clear thaw center when damaged
   if (damageTaken > 0) {
@@ -484,8 +526,8 @@ function drawCrystalCoreOverlay(
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
       ctx.lineTo(x2, y2);
-      ctx.strokeStyle = 'rgba(130, 210, 255, 0.58)';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = 'rgba(28, 104, 164, 0.62)';
+      ctx.lineWidth = 3.2;
       ctx.stroke();
 
       ctx.beginPath();
@@ -678,6 +720,51 @@ function drawBossOverlay(
   drawHpBadge(ctx, String(bubble.hp), r * 1.22, r * 1.05, true);
 }
 
+const BOSS_NAMES = ['Aurelia', 'Solara', 'Halcyon', 'Prisma', 'Zephyra', 'Lumina'];
+
+/** Small name tag floating above the boss, drawn after all bubbles so nothing covers it */
+function drawBossName(ctx: CanvasRenderingContext2D, bubble: Bubble, worldWidth: number): void {
+  const name = BOSS_NAMES[bubble.id % BOSS_NAMES.length];
+  ctx.save();
+  ctx.font = '700 15px "Outfit", "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const halfW = ctx.measureText(name).width * 0.5 + 8;
+  const x = Math.max(halfW, Math.min(worldWidth - halfW, bubble.x));
+  const y = bubble.y - bubble.radius * 1.42 - 12;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(92, 54, 4, 0.82)';
+  ctx.strokeText(name, x, y);
+  ctx.fillStyle = '#fff3b8';
+  ctx.fillText(name, x, y);
+  ctx.restore();
+}
+
+/** First instants of a pop: the bubble swells and thins out behind a quick white flash */
+function drawPopBurst(ctx: CanvasRenderingContext2D, bank: BubbleSpriteBank, ring: PopRing): void {
+  const t = ring.life / 0.11;
+  if (ring.burstRadius <= 0 || t >= 1) return;
+  const fade = 1 - t;
+  const r = ring.burstRadius * (1.04 + t * 0.22);
+  const half = (SPRITE_HALF / SPRITE_RADIUS) * r;
+  const stop = Math.round(((((ring.hue % 360) + 360) % 360) / 360) * SPECTRUM_STOPS) % SPECTRUM_STOPS;
+  const sprite = ring.burstClear ? bank.baseNormal : bank.spectrum[stop];
+
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.drawImage(sprite, ring.x - half, ring.y - half, half * 2, half * 2);
+  const flash = ctx.createRadialGradient(ring.x, ring.y, 0, ring.x, ring.y, r);
+  flash.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+  flash.addColorStop(0.6, 'rgba(255, 255, 255, 0.5)');
+  flash.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.beginPath();
+  ctx.arc(ring.x, ring.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = flash;
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawGlassyBubble(
   ctx: CanvasRenderingContext2D,
   bank: BubbleSpriteBank,
@@ -738,7 +825,7 @@ function drawGlassyBubble(
   if (bubble.kind === 'boss') {
     drawBossOverlay(ctx, bubble, r, liveHue, time, reducedMotion);
   } else if (bubble.kind === 'crystal' || bubble.maxHp > 1) {
-    drawCrystalCoreOverlay(ctx, bubble, r, liveHue, time, reducedMotion);
+    drawCrystalCoreOverlay(ctx, bank, bubble, r, liveHue);
   }
 
   if (bubble.hitFlash > 0.03) {
@@ -840,6 +927,7 @@ function drawFiredTips(
     ctx.globalAlpha = Math.min(1, tip.life * 3);
     ctx.translate(tip.x, tip.y);
     ctx.rotate(Math.atan2(tip.vy, tip.vx) + Math.PI / 2);
+    ctx.translate(0, h / 2);
     const trail = ctx.createLinearGradient(0, 0, 0, 74);
     trail.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
     trail.addColorStop(0.3, 'rgba(70, 190, 250, 0.6)');
@@ -851,7 +939,7 @@ function drawFiredTips(
     ctx.lineTo(0, 74);
     ctx.closePath();
     ctx.fill();
-    ctx.drawImage(bank.spikeTip, -w / 2, -h / 2, w, h);
+    ctx.drawImage(bank.spikeTip, -w / 2, -h, w, h);
     ctx.restore();
   }
 }
@@ -1046,6 +1134,7 @@ export function renderBubbleWorld(
   for (let i = 0; i < world.rings.length; i++) {
     const ring = world.rings[i];
     if (!ring.active) continue;
+    if (!options.reducedMotion) drawPopBurst(ctx, bank, ring);
     const t = ring.life / ring.maxLife;
     const easeOut = 1 - Math.pow(1 - t, 3);
     const radius = ring.startRadius + (ring.maxRadius - ring.startRadius) * easeOut;
@@ -1054,13 +1143,13 @@ export function renderBubbleWorld(
     ctx.beginPath();
     ctx.arc(ring.x, ring.y, radius, 0, Math.PI * 2);
     ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-    ctx.lineWidth = Math.max(1, (ring.isShockwave ? 3.8 : 3.0) * (1 - t));
+    ctx.lineWidth = Math.max(1, (ring.isShockwave ? 4.4 : 4.2) * (1 - t));
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(ring.x, ring.y, radius * 0.92, 0, Math.PI * 2);
-    ctx.strokeStyle = `hsla(${ring.hue}, 94%, 72%, ${(alpha * 0.66).toFixed(3)})`;
-    ctx.lineWidth = Math.max(0.8, (ring.isShockwave ? 2.1 : 1.7) * (1 - t));
+    ctx.strokeStyle = `hsla(${ring.hue}, 92%, 56%, ${(alpha * 0.8).toFixed(3)})`;
+    ctx.lineWidth = Math.max(0.8, (ring.isShockwave ? 2.8 : 2.6) * (1 - t));
     ctx.stroke();
   }
   ctx.restore();
@@ -1082,6 +1171,10 @@ export function renderBubbleWorld(
     );
   }
 
+  for (let i = 0; i < world.bubbles.length; i++) {
+    if (world.bubbles[i].kind === 'boss') drawBossName(ctx, world.bubbles[i], world.width);
+  }
+
   // 5. Sky Spikes
   drawSkySpikes(ctx, bank, world.pins, options.reducedMotion);
   drawFiredTips(ctx, bank, world.firedTips, world.pins[0]?.reach ?? 25);
@@ -1095,9 +1188,28 @@ export function renderBubbleWorld(
     const alpha = (1 - t) * 0.94;
     const r = Math.max(0.8, p.radius * (1 - t * 0.45));
 
+    if (p.shard) {
+      // Curved sliver of bubble film, bowed outward along its direction of travel
+      const heading = Math.atan2(p.vy, p.vx);
+      const bow = p.radius * 3;
+      const spread = 0.62 * (1 - t * 0.5);
+      const ox = p.x - Math.cos(heading) * bow;
+      const oy = p.y - Math.sin(heading) * bow;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(ox, oy, bow, heading - spread, heading + spread);
+      ctx.strokeStyle = `hsla(${p.hue}, 90%, 52%, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = r * 1.15;
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.9).toFixed(3)})`;
+      ctx.lineWidth = r * 0.45;
+      ctx.stroke();
+      continue;
+    }
+
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fillStyle = `hsla(${p.hue}, 95%, 86%, ${alpha.toFixed(3)})`;
+    ctx.fillStyle = `hsla(${p.hue}, 95%, 76%, ${alpha.toFixed(3)})`;
     ctx.fill();
 
     ctx.strokeStyle = `hsla(${p.hue}, 78%, 42%, ${(alpha * 0.45).toFixed(3)})`;
@@ -1120,31 +1232,43 @@ export function renderBubbleWorld(
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  let activeCues = 0;
+  for (let i = 0; i < world.cues.length; i++) {
+    if (world.cues[i].active) activeCues += 1;
+  }
+  const crowded = activeCues > 12;
   for (let i = 0; i < world.cues.length; i++) {
     const c = world.cues[i];
     if (!c.active) continue;
     const t = c.life / c.maxLife;
-    const alpha = t < 0.16 ? t / 0.16 : 1 - (t - 0.16) / 0.84;
+    const alpha = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
     const isFresh = !c.isBoss && c.freshMult >= 1.25;
-    const fontSize = c.isBoss ? 29 : c.isCrystal ? 25 : c.rarity >= 0.45 ? 23 : isFresh ? 21 : c.rarity > 0 ? 20 : 18;
-    ctx.font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
+    const isMinor = !c.isBoss && !c.isCrystal && c.rarity < 0.45;
+    let fontSize = c.isBoss ? 34 : c.isCrystal ? 26 : c.rarity >= 0.45 ? 25 : c.rarity > 0 || isFresh ? 21 : 20;
+    // In a storm of pops, keep ordinary rewards small so the big ones stand out
+    if (crowded && isMinor) fontSize = 15;
+    const settle = options.reducedMotion ? 1 : Math.min(1, c.life / 0.13);
+    const scale = 1 + (c.isBoss ? 0.55 : 0.35) * (1 - settle) * (1 - settle);
 
+    ctx.save();
+    ctx.globalAlpha = alpha * (crowded && isMinor ? 0.8 : 1);
+    ctx.font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
+    const halfW = ctx.measureText(c.text).width * 0.5 + 6;
+    ctx.translate(Math.max(halfW, Math.min(world.width - halfW, c.x)), c.y);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2.5, fontSize * 0.15);
+    ctx.strokeStyle = c.isBoss ? 'rgb(122, 70, 4)' : isFresh ? 'rgb(6, 92, 74)' : 'rgb(8, 84, 146)';
+    ctx.strokeText(c.text, 0, 0);
     ctx.fillStyle = c.isBoss
-      ? `rgba(110, 62, 4, ${(alpha * 0.72).toFixed(3)})`
+      ? 'rgb(255, 236, 140)'
       : isFresh
-        ? `rgba(8, 86, 62, ${(alpha * 0.66).toFixed(3)})`
-        : `rgba(6, 72, 126, ${(alpha * 0.58).toFixed(3)})`;
-    ctx.fillText(c.text, c.x, c.y + 1.5);
-    ctx.fillStyle = c.isBoss
-      ? `rgba(255, 248, 196, ${alpha.toFixed(3)})`
-      : isFresh
-        ? `rgba(208, 255, 222, ${alpha.toFixed(3)})`
-        : c.isCrystal
-          ? `rgba(232, 255, 246, ${alpha.toFixed(3)})`
-          : c.rarity > 0
-            ? `hsla(${c.hue}, 100%, 92%, ${alpha.toFixed(3)})`
-            : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-    ctx.fillText(c.text, c.x, c.y);
+        ? 'rgb(214, 255, 226)'
+        : c.rarity > 0
+          ? `hsl(${c.hue}, 100%, 92%)`
+          : '#ffffff';
+    ctx.fillText(c.text, 0, 0);
+    ctx.restore();
   }
   ctx.restore();
 

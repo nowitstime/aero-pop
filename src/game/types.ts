@@ -159,6 +159,8 @@ export interface DropletParticle {
   life: number;
   maxLife: number;
   hue: number;
+  /** Curved sliver of bubble film instead of a round droplet */
+  shard: boolean;
 }
 
 export interface PopRing {
@@ -171,6 +173,10 @@ export interface PopRing {
   maxLife: number;
   hue: number;
   isShockwave: boolean;
+  /** Radius of the bubble that burst here (0 = plain ripple with no swell or flash) */
+  burstRadius: number;
+  /** True when the burst bubble was clear glass, so its swell uses the clear sprite */
+  burstClear: boolean;
 }
 
 export interface FloatingCue {
