@@ -26,6 +26,7 @@ import {
   getValueMultiplier,
   hasSplashEcho,
   isUpgradeMaxed,
+  TITAN_UNLOCK_RARITY_LEVEL,
   PASSIVE_UPGRADE_ORDER,
   type EquipModeId,
   type PassiveUpgradeId,
@@ -312,6 +313,7 @@ function getPassiveSummary(
     if (level === 0) return 'Unlock nimble high-value Prism Jewels';
     if (level === CRYSTAL_UNLOCK_RARITY_LEVEL - 1) return 'Next: unlocks faceted Crystal Orbs!';
     if (level === BOSS_UNLOCK_RARITY_LEVEL - 1) return 'Next: unlocks Sovereign Boss Orbs!';
+    if (level === TITAN_UNLOCK_RARITY_LEVEL - 1) return 'Next: slow, tough bosses (own Rapid)';
     const pct = (getCrystalSpawnChance(level) * 100).toFixed(1).replace(/\.0$/, '');
     return level >= CRYSTAL_UNLOCK_RARITY_LEVEL
       ? `Prism ${level} → ${level + 1} · ${pct}% Crystal Orbs`
