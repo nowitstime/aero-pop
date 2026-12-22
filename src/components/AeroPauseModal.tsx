@@ -6,6 +6,8 @@ interface AeroPauseModalProps {
   progress: ProgressState;
   buildId: string;
   updateStatus: PwaUpdateStatus;
+  showFps: boolean;
+  onToggleFps: () => void;
   onResume: () => void;
   onReset: () => void;
   onTitle: () => void;
@@ -32,6 +34,8 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
   progress,
   buildId,
   updateStatus,
+  showFps,
+  onToggleFps,
   onResume,
   onReset,
   onTitle,
@@ -170,6 +174,29 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
               Title Screen
             </button>
           </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showFps}
+            data-testid="fps-toggle"
+            onClick={onToggleFps}
+            className="flex w-full cursor-pointer items-center justify-between rounded-full px-4 py-2.5 text-sm font-semibold text-[#064a7d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
+          >
+            Frame rate counter
+            <span
+              aria-hidden="true"
+              className={`flex h-6 w-11 items-center rounded-full p-0.5 transition-colors ${
+                showFps ? 'bg-[#0e8fdc]' : 'bg-[#064a7d]/25'
+              }`}
+            >
+              <span
+                className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                  showFps ? 'translate-x-5' : ''
+                }`}
+              />
+            </span>
+          </button>
         </div>
 
         <div className="mt-5 flex items-center justify-between gap-2 border-t border-white/60 pt-3.5 text-[11px] font-medium text-[#1b6594]">

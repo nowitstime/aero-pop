@@ -8,6 +8,7 @@ export const LEGACY_STORAGE_V4 = 'aero_pop_save_v4';
 export const STORAGE_KEY = 'aero_pop_save_v5';
 export const BACKUP_KEY = 'aero_pop_save_v5_backup';
 export const MUTED_KEY = 'aero_pop_muted';
+export const SHOW_FPS_KEY = 'aero_pop_show_fps';
 
 export function sanitizeNonNegInt(value: unknown, max?: number): number {
   const n = Number(value);
@@ -92,6 +93,23 @@ export function saveMuted(muted: boolean): void {
   try {
     if (typeof window === 'undefined') return;
     window.localStorage?.setItem(MUTED_KEY, muted ? '1' : '0');
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export function loadShowFps(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(SHOW_FPS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveShowFps(show: boolean): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage?.setItem(SHOW_FPS_KEY, show ? '1' : '0');
   } catch {
     // Ignore storage restrictions
   }
