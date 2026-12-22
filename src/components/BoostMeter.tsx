@@ -4,6 +4,7 @@ import {
   getFeverMultiplier,
   getFeverSeconds,
   getStreakMultiplier,
+  getTapMultiplier,
   type BubbleWorld,
 } from '../game/bubbleEngine';
 
@@ -11,6 +12,7 @@ interface BoostMeterProps {
   worldRef: React.RefObject<BubbleWorld | null>;
   showStreak: boolean;
   showFever: boolean;
+  showTap: boolean;
   paused: boolean;
 }
 
@@ -24,14 +26,15 @@ const LABEL_STYLE: React.CSSProperties = {
 };
 
 /**
- * Pop Streak bonus and Bubble Fever meter under the tier bar.
- * Writes to the DOM directly, because both change far more often than React state should, and only a
+ * Pop Streak bonus, Tap multiplier and Bubble Fever meter under the tier bar.
+ * Writes to the DOM directly, because they change far more often than React state should, and only a
  * few times a second: every page update costs time the game needs for its own frames.
  */
-export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, showFever, paused }) => {
+export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, showFever, showTap, paused }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const fillRef = useRef<HTMLDivElement | null>(null);
   const streakRef = useRef<HTMLSpanElement | null>(null);
+  const tapRef = useRef<HTMLSpanElement | null>(null);
   const feverRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
@@ -60,6 +63,10 @@ export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, sh
       const bonus = Math.round((getStreakMultiplier(streak, world.streakHits) - 1) * 100);
       setText(streakRef.current, `Streak +${bonus}%`);
       if (streakRef.current) streakRef.current.style.opacity = bonus > 0 ? '1' : '0.6';
+
+      const tapMult = getTapMultiplier(world.modes.tap, world.tapPace);
+      setText(tapRef.current, `Tap ×${tapMult < 10 ? tapMult.toFixed(1) : Math.round(tapMult)}`);
+      if (tapRef.current) tapRef.current.style.opacity = tapMult >= 1.05 ? '1' : '0.6';
     };
     sync();
     if (paused) return;
@@ -92,6 +99,7 @@ export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, sh
           </span>
         </>
       )}
+      {showTap && <span ref={tapRef} data-testid="tap-label" className="will-change-transform" style={LABEL_STYLE} />}
       {showStreak && <span ref={streakRef} data-testid="streak-label" className="will-change-transform" style={LABEL_STYLE} />}
     </div>
   );

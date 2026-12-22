@@ -23,6 +23,7 @@ export const AeroHud: React.FC<AeroHudProps> = ({
 }) => {
   const pct = Math.round(progress.ratio * 100);
   const showStreak = progress.upgrades.streak > 0;
+  const showTap = progress.equippedMode === 'tap' && progress.modes.tap > 0;
   const showFever = progress.upgrades.fever > 0;
 
   return (
@@ -103,11 +104,12 @@ export const AeroHud: React.FC<AeroHudProps> = ({
               </span>
             </div>
           </div>
-          {(showStreak || showFever) && (
+          {(showStreak || showFever || showTap) && (
             <BoostMeter
               worldRef={worldRef}
               showStreak={showStreak}
               showFever={showFever}
+              showTap={showTap}
               paused={paused}
             />
           )}

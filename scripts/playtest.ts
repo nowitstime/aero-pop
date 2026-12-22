@@ -32,11 +32,10 @@ import type {
   EquipModeId,
   Rng,
   SavedGameData,
-  UnlockableModeId,
 } from '../src/game/types';
 
 export const DT = 1 / 60;
-export const MODE_IDS: UnlockableModeId[] = ['rapid', 'chain'];
+export const MODE_IDS: EquipModeId[] = ['tap', 'rapid', 'chain'];
 export const ALL_IDS: AnyUpgradeId[] = [...PASSIVE_UPGRADE_ORDER, ...MODE_IDS];
 export const TOTAL_LEVELS = ALL_IDS.reduce((sum, id) => sum + getUpgradeConfig(id).maxLevel, 0);
 
@@ -67,6 +66,11 @@ export const PLAYERS: Record<string, Player> = {
   expert: { name: 'expert', tapsPerSec: 5, aimError: 7, moveSpeed: 2400, picksTargets: true, shopEvery: 2 },
 };
 
+/** Both thumbs going flat out: the most a determined person keeps up on moving bubbles */
+export const ALL_OUT: Player = {
+  name: 'all-out', tapsPerSec: 7, aimError: 10, moveSpeed: 4800, picksTargets: true, shopEvery: 2,
+};
+
 export function makeRng(seed: number): Rng {
   let a = seed >>> 0;
   return () => {
@@ -84,13 +88,13 @@ function gaussian(rng: Rng): number {
 
 export function levelOf(world: BubbleWorld, id: AnyUpgradeId): number {
   return id in world.modes
-    ? world.modes[id as UnlockableModeId]
+    ? world.modes[id as EquipModeId]
     : world.upgrades[id as keyof typeof world.upgrades];
 }
 
 export function buy(world: BubbleWorld, id: AnyUpgradeId): boolean {
   return id in world.modes
-    ? buyOrUpgradeMode(world, id as UnlockableModeId).purchased
+    ? buyOrUpgradeMode(world, id as EquipModeId).purchased
     : buyPassiveUpgrade(world, id as keyof typeof world.upgrades).purchased;
 }
 
@@ -332,21 +336,22 @@ export function playThrough(
 /** A save at a given stage: what a cheapest-first player owns once they have spent `budget`. */
 export function saveAtBudget(budget: number, mode: EquipModeId): SavedGameData {
   const upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 };
-  const modes = { rapid: 0, chain: 0 };
+  const modes = { tap: 0, rapid: 0, chain: 0 };
   const save: SavedGameData = { pops: 0, totalPopped: budget, upgrades, modes, equippedMode: mode };
   let left = budget;
   for (;;) {
     let best: { cost: number; id: AnyUpgradeId } | undefined;
-    // Style upgrades are priced once here and shared, so styles are compared at equal levels.
-    for (const id of [...PASSIVE_UPGRADE_ORDER, 'chain' as const]) {
-      const lv = id === 'chain' ? modes.chain : upgrades[id];
+    // Rapid and Chain are priced once here and shared, so they are compared at equal levels.
+    for (const id of [...PASSIVE_UPGRADE_ORDER, 'tap' as const, 'chain' as const]) {
+      const lv = id === 'tap' || id === 'chain' ? modes[id] : upgrades[id];
       if (isUpgradeMaxed(id, lv)) continue;
       const cost = getUpgradeCost(id, lv);
       if (!best || cost < best.cost) best = { cost, id };
     }
     if (!best || best.cost > left) break;
     left -= best.cost;
-    if (best.id === 'chain') {
+    if (best.id === 'tap') modes.tap += 1;
+    else if (best.id === 'chain') {
       modes.rapid += 1;
       modes.chain += 1;
     } else {
@@ -419,15 +424,15 @@ function reportRuns(style: ShopStyle, seeds: number): void {
 
 function reportModes(): void {
   for (const screen of Object.keys(SCREENS) as ScreenId[]) {
-    for (const player of [PLAYERS.casual, PLAYERS.active]) {
+    for (const player of [PLAYERS.casual, PLAYERS.active, PLAYERS.expert, ALL_OUT]) {
       console.log(`\n=== income per second by style: ${player.name} on ${screen} ===`);
       for (const budget of STAGE_BUDGETS) {
-        const cells = (['tap', ...MODE_IDS] as EquipModeId[]).map((mode) => {
+        const cells = MODE_IDS.map((mode) => {
           const t = [1, 2, 3, 4].map((s) => measure(saveAtBudget(budget, mode), player, screen, 600, s));
           return `${mode} ${mean(t.map((x) => x.earned)).toFixed(1)} (${mean(t.map((x) => x.popped)).toFixed(1)} pops)`;
         });
-        const lv = saveAtBudget(budget, 'chain').modes.chain;
-        console.log(`  spent ${budget.toLocaleString()} (styles Lv ${lv}): ${cells.join(' | ')}`);
+        const save = saveAtBudget(budget, 'chain');
+        console.log(`  spent ${budget.toLocaleString()} (Tap Lv ${save.modes.tap}, others Lv ${save.modes.chain}): ${cells.join(' | ')}`);
       }
     }
   }

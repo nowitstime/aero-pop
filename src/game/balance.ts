@@ -6,7 +6,6 @@ import type {
   PassiveUpgradeId,
   ProgressState,
   Rng,
-  UnlockableModeId,
   UpgradeConfig,
   UpgradeLevels,
 } from './types';
@@ -84,7 +83,14 @@ export const PASSIVE_UPGRADE_CONFIGS: Record<PassiveUpgradeId, UpgradeConfig> = 
   },
 };
 
-export const MODE_CONFIGS: Record<UnlockableModeId, UpgradeConfig> = {
+export const MODE_CONFIGS: Record<EquipModeId, UpgradeConfig> = {
+  tap: {
+    id: 'tap',
+    name: 'Tap',
+    baseCost: 250,
+    growth: 1.8,
+    maxLevel: 20,
+  },
   rapid: {
     id: 'rapid',
     name: 'Rapid',
@@ -145,7 +151,7 @@ export function formatCompactNumber(value: number): string {
 }
 
 export function getUpgradeConfig(id: AnyUpgradeId): UpgradeConfig {
-  if (id !== 'rapid' && id !== 'chain') {
+  if (id !== 'tap' && id !== 'rapid' && id !== 'chain') {
     return PASSIVE_UPGRADE_CONFIGS[id];
   }
   return MODE_CONFIGS[id];
@@ -165,7 +171,7 @@ export function isUpgradeMaxed(id: AnyUpgradeId, currentLevel: number): boolean 
 export function isEverythingMaxed(upgrades: UpgradeLevels, modes: ModeLevels): boolean {
   return (
     PASSIVE_UPGRADE_ORDER.every((id) => isUpgradeMaxed(id, upgrades[id])) &&
-    EQUIP_MODE_ORDER.every((id) => id === 'tap' || isUpgradeMaxed(id, modes[id]))
+    EQUIP_MODE_ORDER.every((id) => isUpgradeMaxed(id, modes[id]))
   );
 }
 
@@ -440,6 +446,22 @@ export const RAPID_GOLD_TIPS_PER_SECOND = 5;
 /** A gold tip also pops the nearest bubbles around its spike, at the same bonus */
 export const GOLD_BURST_RADIUS = 90;
 export const GOLD_BURST_HITS = 2;
+
+/** Seconds of recent tapping that count toward the tapping pace */
+export const TAP_PACE_SECONDS = 2.5;
+/** Hits per second by hand that earn the full Tap multiplier */
+export const TAP_FULL_PACE = 6;
+
+/** Largest Tap multiplier: 2x at Lv 1 -> 21x at Lv 20 */
+export function getTapMaxMultiplier(tapLevel: number): number {
+  return 1 + Math.max(0, Math.min(MODE_CONFIGS.tap.maxLevel, Math.floor(tapLevel)));
+}
+
+/** Tap pays by effort: the multiplier follows how fast the player is landing taps */
+export function getTapMultiplier(tapLevel: number, pace: number): number {
+  const effort = Math.max(0, Math.min(1, pace / TAP_FULL_PACE));
+  return 1 + (getTapMaxMultiplier(tapLevel) - 1) * effort;
+}
 
 /** Reworked Rapid fire rate: calm 1.8/s at Lv 1 -> wild 26/s storm at Lv 20 */
 export function getRapidFireRate(level: number): number {

@@ -19,6 +19,7 @@ import {
   getSpikeCount,
   getSpikeRegrowSeconds,
   getStreakMaxBonus,
+  getTapMaxMultiplier,
   getTargetBubbleCount,
   getUpgradeConfig,
   getUpgradeCost,
@@ -28,7 +29,7 @@ import {
   type PassiveUpgradeId,
   type AnyUpgradeId,
   type ProgressState,
-  type UnlockableModeId,
+  type EquipModeId,
 } from '../game/bubbleEngine';
 import { ModeIcon } from './ModeIcon';
 
@@ -38,7 +39,7 @@ interface UpgradeDrawerProps {
   open: boolean;
   onToggleOpen: () => void;
   onBuyPassive: (id: PassiveUpgradeId) => void;
-  onUpgradeMode: (id: UnlockableModeId) => void;
+  onUpgradeMode: (id: EquipModeId) => void;
 }
 
 function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
@@ -182,7 +183,14 @@ function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
   );
 }
 
-function getModeSubtitle(id: UnlockableModeId, level: number): string {
+function getModeSubtitle(id: EquipModeId, level: number): string {
+  if (id === 'tap') {
+    if (level === 0) return 'Tap fast for a growing multiplier';
+    const cur = `×${getTapMaxMultiplier(level)}`;
+    return isUpgradeMaxed(id, level)
+      ? `Fast taps pay up to ${cur} (Max)`
+      : `Fast taps pay up to ${cur} → ×${getTapMaxMultiplier(level + 1)}`;
+  }
   if (id === 'rapid') {
     const lv = Math.max(1, level);
     const beams = getRapidBeams(lv);
@@ -281,8 +289,6 @@ function getPassiveSummary(
     : `${count} → ${nextCount} spikes & faster regrowth`;
 }
 
-const UNLOCKABLE_MODES = EQUIP_MODE_ORDER.filter((id): id is UnlockableModeId => id !== 'tap');
-
 interface UpgradeRowProps {
   id: AnyUpgradeId;
   level: number;
@@ -360,7 +366,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
       affordableCount += 1;
     }
   }
-  for (const modeId of UNLOCKABLE_MODES) {
+  for (const modeId of EQUIP_MODE_ORDER) {
     const lv = progress.modes[modeId];
     if (!isUpgradeMaxed(modeId, lv) && progress.pops >= getUpgradeCost(modeId, lv)) {
       affordableCount += 1;
@@ -468,7 +474,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
             </h3>
 
             <div className="flex flex-col gap-1.5">
-              {UNLOCKABLE_MODES.map((id) => (
+              {EQUIP_MODE_ORDER.map((id) => (
                 <UpgradeRow
                   key={id}
                   id={id}

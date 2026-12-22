@@ -26,6 +26,7 @@ import {
   getSpikeCount,
   getSpikeRegrowSeconds,
   getTargetBubbleCount,
+  getTapMaxMultiplier,
   getUpgradeConfig,
   getUpgradeCost,
   getValueMultiplier,
@@ -291,7 +292,7 @@ test('reworked Rapid sweeps bubbles inside its aura, enforces click cooldown, an
   const world = createInitialWorld(
     1440,
     900,
-    { pops: 10000, totalPopped: 10000, modes: { rapid: 1, chain: 0 }, equippedMode: 'rapid' },
+    { pops: 10000, totalPopped: 10000, modes: { tap: 0, rapid: 1, chain: 0 }, equippedMode: 'rapid' },
     rng
   );
   world.spawnTimer = 99;
@@ -344,7 +345,7 @@ test('endgame Chain forks into parallel prism lightning branches across the sky'
   const world = createInitialWorld(
     1440,
     900,
-    { pops: 500, totalPopped: 500, modes: { rapid: 0, chain: 8 }, equippedMode: 'chain' },
+    { pops: 500, totalPopped: 500, modes: { tap: 0, rapid: 0, chain: 8 }, equippedMode: 'chain' },
     rng
   );
   world.spawnTimer = 99;
@@ -376,7 +377,7 @@ test('enableActivePlay=false prevents Chain, Rapid, Spikes, and Bosses from acti
     900,
     {
       upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 10, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
-      modes: { rapid: 1, chain: 8 },
+      modes: { tap: 0, rapid: 1, chain: 8 },
       equippedMode: 'chain',
     },
     rng
@@ -407,13 +408,13 @@ test('reducedMotion preserves full spawnTimer and Rapid cooldown speed', () => {
   const a = createInitialWorld(
     1440,
     900,
-    { modes: { rapid: 5, chain: 0 }, equippedMode: 'rapid' },
+    { modes: { tap: 0, rapid: 5, chain: 0 }, equippedMode: 'rapid' },
     rng
   );
   const b = createInitialWorld(
     1440,
     900,
-    { modes: { rapid: 5, chain: 0 }, equippedMode: 'rapid' },
+    { modes: { tap: 0, rapid: 5, chain: 0 }, equippedMode: 'rapid' },
     createSeededRng(50)
   );
   a.spawnTimer = 1.0;
@@ -616,7 +617,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
     Infinity,
     Infinity,
     { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
-    { rapid: 0, chain: 0 },
+    { tap: 0, rapid: 0, chain: 0 },
     'tap'
   );
   assert.equal(infState.pops, 0);
@@ -630,7 +631,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
         pops: 'Infinity',
         totalPopped: 'NaN',
         upgrades: { flow: 999, value: -5 },
-        modes: { rapid: 2, chain: 0 },
+        modes: { tap: 0, rapid: 2, chain: 0 },
         equippedMode: 'toString',
       }),
     },
@@ -702,7 +703,7 @@ test('Chain and Rapid never hit bubbles still below the screen', () => {
     const world = createInitialWorld(
       400,
       700,
-      { modes: { rapid: 20, chain: 20 }, equippedMode: mode },
+      { modes: { tap: 0, rapid: 20, chain: 20 }, equippedMode: mode },
       rng
     );
     world.spawnTimer = 99;
@@ -747,7 +748,7 @@ test('adoptSavedProgress takes upgrades from another tab and keeps unsaved pops'
       pops: 978,
       totalPopped: 1000,
       upgrades: { flow: 0, value: 1, fresh: 0, power: 0, rarity: 0, pins: 2, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
-      modes: { rapid: 0, chain: 0 },
+      modes: { tap: 0, rapid: 0, chain: 0 },
       equippedMode: 'tap',
     },
     5
@@ -890,7 +891,7 @@ function createTitanWorld(rapid: number) {
     844,
     {
       upgrades: { flow: 0, value: 0, fresh: 0, power: 10, rarity: 10, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
-      modes: { rapid, chain: 5 },
+      modes: { tap: 0, rapid, chain: 5 },
     },
     rng
   );
@@ -1006,7 +1007,7 @@ test('adoptSavedProgress clears active Fever, Streak, and recentIncome on a rese
       pops: 0,
       totalPopped: 0,
       upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
-      modes: { rapid: 0, chain: 0 },
+      modes: { tap: 0, rapid: 0, chain: 0 },
       equippedMode: 'tap',
     },
     0
@@ -1033,16 +1034,14 @@ test('summarizeRun handles zero-duration sample windows without Infinity or NaN'
 test('everything counts as maxed only when every upgrade and style is at its top level', () => {
   const world = createInitialWorld(400, 800);
   for (const id of PASSIVE_UPGRADE_ORDER) world.upgrades[id] = getUpgradeConfig(id).maxLevel;
-  for (const id of EQUIP_MODE_ORDER) {
-    if (id !== 'tap') world.modes[id] = getUpgradeConfig(id).maxLevel;
-  }
+  for (const id of EQUIP_MODE_ORDER) world.modes[id] = getUpgradeConfig(id).maxLevel;
   assert.equal(isEverythingMaxed(world.upgrades, world.modes), true);
 
   for (const id of PASSIVE_UPGRADE_ORDER) {
     const upgrades = { ...world.upgrades, [id]: world.upgrades[id] - 1 };
     assert.equal(isEverythingMaxed(upgrades, world.modes), false, id);
   }
-  for (const id of ['rapid', 'chain'] as const) {
+  for (const id of EQUIP_MODE_ORDER) {
     const modes = { ...world.modes, [id]: world.modes[id] - 1 };
     assert.equal(isEverythingMaxed(world.upgrades, modes), false, id);
   }
@@ -1089,7 +1088,7 @@ function createShellWorld(mode: EquipModeId, bubbles: Bubble[]) {
     pops: 0,
     totalPopped: 0,
     upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 1, spikeBonus: 0, streak: 5, bounty: 0, fever: 0 },
-    modes: { rapid: 5, chain: 5 },
+    modes: { tap: 0, rapid: 5, chain: 5 },
     equippedMode: mode,
   });
   world.spawnTimer = 999;
@@ -1166,11 +1165,11 @@ test('swift and shell bubbles wait for their upgrades, and swift ones outrun the
 });
 
 test('The popper switch goes round the poppers the player owns and skips the rest', () => {
-  assert.equal(getNextMode({ rapid: 0, chain: 0 }, 'tap'), 'tap');
-  assert.equal(getNextMode({ rapid: 0, chain: 2 }, 'tap'), 'chain');
-  assert.equal(getNextMode({ rapid: 1, chain: 2 }, 'tap'), 'rapid');
-  assert.equal(getNextMode({ rapid: 1, chain: 2 }, 'rapid'), 'chain');
-  assert.equal(getNextMode({ rapid: 1, chain: 2 }, 'chain'), 'tap');
+  assert.equal(getNextMode({ tap: 0, rapid: 0, chain: 0 }, 'tap'), 'tap');
+  assert.equal(getNextMode({ tap: 0, rapid: 0, chain: 2 }, 'tap'), 'chain');
+  assert.equal(getNextMode({ tap: 0, rapid: 1, chain: 2 }, 'tap'), 'rapid');
+  assert.equal(getNextMode({ tap: 0, rapid: 1, chain: 2 }, 'rapid'), 'chain');
+  assert.equal(getNextMode({ tap: 0, rapid: 1, chain: 2 }, 'chain'), 'tap');
 });
 
 test('A save with Splash in use still loads, with Chain in hand if the player owns it', () => {
@@ -1181,6 +1180,59 @@ test('A save with Splash in use still loads, with Chain in hand if the player ow
   assert.equal(withChain?.totalPopped, 5000);
   const without = parseRawSave(JSON.stringify({ ...save, modes: { splash: 1 } }));
   assert.equal(without?.equippedMode, 'tap');
+});
+
+/** Lands taps on plain bubbles at a steady pace, returning what the last one paid */
+function tapSteadily(world: ReturnType<typeof createInitialWorld>, rng: () => number, tapsPerSecond: number, seconds: number): number {
+  let last = 0;
+  for (let i = 0; i < tapsPerSecond * seconds; i++) {
+    for (let k = 0; k < 10; k++) stepWorld(world, 1 / tapsPerSecond / 10, rng, true);
+    world.spawnTimer = 99;
+    world.bubbles = [makeBubble(5000 + i, 200, 400, { baseValue: 1000 })];
+    last = popBubbleAt(world, 200, 400, rng).valueEarned;
+  }
+  return last;
+}
+
+test('Tap pays by effort: fast tapping earns the full multiplier, slow tapping little of it', () => {
+  const play = (tap: number, pace: number) => {
+    const rng = createSeededRng(70);
+    const world = createInitialWorld(400, 800, { modes: { tap, rapid: 0, chain: 5 } }, rng);
+    return { world, rng, paid: tapSteadily(world, rng, pace, 12) };
+  };
+  assert.equal(play(0, 8).paid, 1000, 'no multiplier before the first level');
+  assert.equal(play(10, 8).paid, 1000 * getTapMaxMultiplier(10));
+  assert.ok(play(10, 1).paid < 1000 * getTapMaxMultiplier(10) * 0.4);
+
+  const { world, rng } = play(10, 8);
+  equipMode(world, 'chain');
+  world.bubbles = [makeBubble(9000, 200, 400, { baseValue: 1000 })];
+  assert.equal(popBubbleAt(world, 200, 400, rng).valueEarned, 1000, 'only Tap gets the multiplier');
+  for (let i = 0; i < 600; i++) stepWorld(world, 1 / 60, rng, true);
+  assert.ok(world.tapPace < 0.2, 'the pace fades once the tapping stops');
+});
+
+test('Buying a Tap level keeps the popper in use', () => {
+  const world = createInitialWorld(400, 800, {
+    pops: 1e6,
+    totalPopped: 1e6,
+    modes: { tap: 0, rapid: 0, chain: 3 },
+    equippedMode: 'chain',
+  });
+  assert.equal(buyOrUpgradeMode(world, 'tap').purchased, true);
+  assert.equal(world.modes.tap, 1);
+  assert.equal(world.equippedMode, 'chain');
+});
+
+test('Boss jackpots leave the Tap multiplier out', () => {
+  const pay = (tap: number) => {
+    const rng = createSeededRng(71);
+    const world = createInitialWorld(400, 800, { modes: { tap, rapid: 0, chain: 0 } }, rng);
+    world.tapPace = 10;
+    world.bubbles = [makeBubble(1, 200, 400, { kind: 'boss', baseValue: 500 })];
+    return popBubbleAt(world, 200, 400, rng).valueEarned;
+  };
+  assert.equal(pay(20), pay(0));
 });
 
 test('Later jumps in a chain pay more than earlier ones', () => {
