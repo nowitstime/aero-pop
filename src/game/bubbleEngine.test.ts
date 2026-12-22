@@ -22,7 +22,6 @@ import {
   getRapidReach,
   getSpikeCount,
   getSpikeRegrowSeconds,
-  getSpikeTipCount,
   getTargetBubbleCount,
   getUpgradeConfig,
   getUpgradeCost,
@@ -416,7 +415,6 @@ test('enableActivePlay=false prevents Splash, Chain, Rapid, Spikes, and Bosses f
   world.spawnTimer = 99;
   world.bossTimer = 0.01;
   const spike = world.pins[3];
-  world.spikeCharge = 1;
   world.bubbles = [
     makeBubble(1, 500, 450),
     makeBubble(2, 560, 450),
@@ -528,11 +526,10 @@ function createSpikeWorld(pins: number, power = 0) {
   return { world, rng };
 }
 
-test('Every Sky Spikes level adds spikes, tips or faster regrowth, and they sit below the HUD', () => {
+test('Every Sky Spikes level adds spikes or faster regrowth, and they sit below the HUD', () => {
   assert.equal(getSpikeCount(0), 0);
   assert.equal(getSpikeCount(1), 1);
   assert.equal(getSpikeCount(20), 6);
-  assert.equal(getSpikeTipCount(20), 8);
   for (let lv = 1; lv < 20; lv++) {
     assert.ok(getSpikeRegrowSeconds(lv + 1) < getSpikeRegrowSeconds(lv));
   }
@@ -565,26 +562,15 @@ test('Blunt Sky Spikes let bubbles slide past and never trap them', () => {
   assert.equal(world.bubbles.length, 0);
 });
 
-test("The player's pops charge sharp Sky Spikes to fire a tip, and passive pops do not", () => {
+test("The player's pops regrow used-up tips on the bluntest Sky Spike", () => {
   const { world, rng } = createSpikeWorld(10);
-  for (let i = 0; i < 4; i++) {
-    world.bubbles = [makeBubble(i, 700, 600)];
-    popBubbleAt(world, 700, 600, rng);
-  }
-  assert.equal(world.spikeCharge, 1);
-
-  const crystal = makeBubble(50, 400, 700, { kind: 'crystal', hp: 40, vy: 0 });
-  world.bubbles = [makeBubble(51, 900, 700, { vy: 0 }), crystal];
-  for (let i = 0; i < 60; i++) stepWorld(world, 0.03, rng, true);
-  assert.ok(crystal.hp < 40, 'the fired tip should seek the crystal first');
-  assert.equal(world.bubbles.length, 2);
-  assert.equal(world.spikeCharge, 0, 'one charge fires exactly one tip');
-
-  const spike = world.pins[0];
-  world.bubbles = [makeBubble(60, spike.x, spike.y + 20, { vy: 20 })];
-  for (let i = 0; i < 20; i++) stepWorld(world, 0.03, rng, true);
-  assert.equal(world.bubbles.length, 0);
-  assert.equal(world.spikeCharge, 0);
+  world.pins[0].tips = [0, 1, 1, 1];
+  world.pins[1].tips = [0, 0, 1, 1];
+  const before = world.pins[1].tips.reduce((a, b) => a + b);
+  world.bubbles = [makeBubble(1, 700, 600)];
+  popBubbleAt(world, 700, 600, rng);
+  assert.ok(world.pins[1].tips.reduce((a, b) => a + b) > before);
+  assert.deepEqual(world.pins[0].tips, [0, 1, 1, 1]);
 });
 
 test('higher-value spectrum bubbles remain smaller', () => {

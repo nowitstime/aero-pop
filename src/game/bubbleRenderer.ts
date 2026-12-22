@@ -8,7 +8,6 @@ import {
   type PopRing,
   type RapidBeam,
   type RapidPointerState,
-  type FiredTip,
   type SkySpike,
   type SplashWave,
 } from './bubbleEngine';
@@ -29,6 +28,7 @@ interface BubbleSpriteBank {
   baseHovered: HTMLCanvasElement;
   spectrum: HTMLCanvasElement[];
   spikeTip: HTMLCanvasElement;
+  spikeFacets: HTMLCanvasElement;
   spikeCore: HTMLCanvasElement;
   frostSprite: HTMLCanvasElement;
 }
@@ -223,10 +223,10 @@ function createBubbleSprite(hue: number | null, isHovered: boolean): HTMLCanvasE
 /** Sprite pixels per unit of spike reach */
 const SPIKE_SPRITE_REACH = 96;
 
-/** One glass thorn pointing up, with its base at the bottom center of the sprite */
+/** One faceted glass star point facing up, with its base at the bottom center of the sprite */
 function createSpikeTipSprite(): HTMLCanvasElement {
   const len = SPIKE_SPRITE_REACH;
-  const halfBase = len * 0.24;
+  const halfBase = len * 0.23;
   const off = document.createElement('canvas');
   off.width = Math.ceil(halfBase * 2 + 12);
   off.height = len + 8;
@@ -234,44 +234,65 @@ function createSpikeTipSprite(): HTMLCanvasElement {
   if (!ctx) return off;
   ctx.translate(off.width / 2, off.height);
 
-  const traceThorn = () => {
+  // Sunlit left facet and cool aqua right facet
+  const light = ctx.createLinearGradient(0, 0, 0, -len);
+  light.addColorStop(0, '#d8f6ff');
+  light.addColorStop(1, '#ffffff');
+  const shade = ctx.createLinearGradient(0, 0, 0, -len);
+  shade.addColorStop(0, '#1b98e0');
+  shade.addColorStop(0.55, '#5cc8f8');
+  shade.addColorStop(1, '#d4f7ff');
+  for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(-halfBase, 0);
-    ctx.quadraticCurveTo(-halfBase * 0.42, -len * 0.45, 0, -len);
-    ctx.quadraticCurveTo(halfBase * 0.42, -len * 0.45, halfBase, 0);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(side * halfBase, 0);
+    ctx.lineTo(0, -len);
     ctx.closePath();
-  };
+    ctx.fillStyle = side < 0 ? light : shade;
+    ctx.fill();
+  }
 
-  traceThorn();
-  const body = ctx.createLinearGradient(0, 0, 0, -len);
-  body.addColorStop(0, '#0a63b8');
-  body.addColorStop(0.45, '#1b9ae6');
-  body.addColorStop(0.8, '#8fe6ff');
-  body.addColorStop(1, '#ffffff');
-  ctx.fillStyle = body;
-  ctx.fill();
-
-  // Sunlit left facet
-  ctx.save();
-  ctx.clip();
-  const facet = ctx.createLinearGradient(-halfBase, 0, 0, 0);
-  facet.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-  facet.addColorStop(1, 'rgba(255, 255, 255, 0.2)');
-  ctx.fillStyle = facet;
-  ctx.fillRect(-halfBase, -len, halfBase, len);
-  ctx.restore();
-
-  traceThorn();
-  ctx.strokeStyle = 'rgba(6, 66, 128, 0.85)';
-  ctx.lineWidth = 3.4;
+  ctx.beginPath();
+  ctx.moveTo(-halfBase, 0);
+  ctx.lineTo(0, -len);
+  ctx.lineTo(halfBase, 0);
+  ctx.strokeStyle = 'rgba(10, 98, 168, 0.8)';
+  ctx.lineWidth = 3;
   ctx.lineJoin = 'round';
   ctx.stroke();
   return off;
 }
 
-/** Glossy core orb; drawn without rotation so its highlight always faces the sun */
+/** Short decorative points between the four long ones; these never get used up */
+function createSpikeFacetsSprite(): HTMLCanvasElement {
+  const arm = SPIKE_SPRITE_REACH * 0.46;
+  const waist = arm * 0.32;
+  const off = document.createElement('canvas');
+  off.width = Math.ceil(arm * 2 + 8);
+  off.height = off.width;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  ctx.translate(off.width / 2, off.height / 2);
+  ctx.rotate(Math.PI / 4);
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(-waist, 0);
+    ctx.lineTo(0, -arm);
+    ctx.lineTo(waist, 0);
+    ctx.fillStyle = '#b4ecff';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10, 98, 168, 0.6)';
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.rotate(Math.PI / 2);
+  }
+  return off;
+}
+
+/** Glossy glass ball; drawn without rotation so its highlight always faces the sun */
 function createSpikeCoreSprite(): HTMLCanvasElement {
-  const r = SPIKE_SPRITE_REACH * 0.45;
+  const r = SPIKE_SPRITE_REACH * 0.33;
   const size = Math.ceil(r * 2 + 8);
   const off = document.createElement('canvas');
   off.width = size;
@@ -280,21 +301,21 @@ function createSpikeCoreSprite(): HTMLCanvasElement {
   if (!ctx) return off;
   ctx.translate(size / 2, size / 2);
 
-  const body = ctx.createRadialGradient(0, r * 0.55, r * 0.05, 0, 0, r);
-  body.addColorStop(0, '#7af3ff');
-  body.addColorStop(0.42, '#1fa5ee');
-  body.addColorStop(1, '#0a4fa3');
+  const body = ctx.createRadialGradient(0, r * 0.5, r * 0.05, 0, 0, r);
+  body.addColorStop(0, '#d2fbff');
+  body.addColorStop(0.5, '#62cdfa');
+  body.addColorStop(1, '#1a86d2');
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fillStyle = body;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(5, 58, 118, 0.9)';
-  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = 'rgba(8, 88, 156, 0.85)';
+  ctx.lineWidth = 3;
   ctx.stroke();
 
   const gloss = ctx.createLinearGradient(0, -r * 0.88, 0, r * 0.02);
-  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-  gloss.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+  gloss.addColorStop(1, 'rgba(255, 255, 255, 0.2)');
   ctx.beginPath();
   ctx.ellipse(0, -r * 0.43, r * 0.7, r * 0.44, 0, 0, Math.PI * 2);
   ctx.fillStyle = gloss;
@@ -314,6 +335,7 @@ function getSpriteBank(): BubbleSpriteBank {
     baseHovered: createBubbleSprite(null, true),
     spectrum,
     spikeTip: createSpikeTipSprite(),
+    spikeFacets: createSpikeFacetsSprite(),
     spikeCore: createSpikeCoreSprite(),
     frostSprite: createFrostSprite(),
   };
@@ -897,7 +919,7 @@ function drawSkySpikes(
     ctx.scale(scale, scale);
     ctx.rotate(spike.angle + Math.PI / 2);
     for (let k = 0; k < tips.length; k++) {
-      // Spent tips shrink to a faint stub, then grow back until sharp
+      // Used-up tips shrink to a faint stub, then grow back until sharp
       const grown = tips[k];
       const length = grown >= 1 ? 1 : 0.5 + grown * 0.36;
       ctx.globalAlpha = grown >= 1 ? 1 : 0.45 + grown * 0.3;
@@ -905,41 +927,12 @@ function drawSkySpikes(
       ctx.drawImage(bank.spikeTip, -bank.spikeTip.width / 2, -h, bank.spikeTip.width, h);
       ctx.rotate((Math.PI * 2) / tips.length);
     }
+    const facets = bank.spikeFacets;
+    ctx.drawImage(facets, -facets.width / 2, -facets.height / 2);
     ctx.restore();
 
     const coreSize = bank.spikeCore.width * scale;
     ctx.drawImage(bank.spikeCore, -coreSize / 2, -coreSize / 2, coreSize, coreSize);
-    ctx.restore();
-  }
-}
-
-function drawFiredTips(
-  ctx: CanvasRenderingContext2D,
-  bank: BubbleSpriteBank,
-  tips: FiredTip[],
-  reach: number
-): void {
-  const scale = reach / SPIKE_SPRITE_REACH;
-  const w = bank.spikeTip.width * scale;
-  const h = bank.spikeTip.height * scale;
-  for (const tip of tips) {
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, tip.life * 3);
-    ctx.translate(tip.x, tip.y);
-    ctx.rotate(Math.atan2(tip.vy, tip.vx) + Math.PI / 2);
-    ctx.translate(0, h / 2);
-    const trail = ctx.createLinearGradient(0, 0, 0, 74);
-    trail.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-    trail.addColorStop(0.3, 'rgba(70, 190, 250, 0.6)');
-    trail.addColorStop(1, 'rgba(70, 190, 250, 0)');
-    ctx.fillStyle = trail;
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.4, 0);
-    ctx.lineTo(w * 0.4, 0);
-    ctx.lineTo(0, 74);
-    ctx.closePath();
-    ctx.fill();
-    ctx.drawImage(bank.spikeTip, -w / 2, -h, w, h);
     ctx.restore();
   }
 }
@@ -1177,7 +1170,6 @@ export function renderBubbleWorld(
 
   // 5. Sky Spikes
   drawSkySpikes(ctx, bank, world.pins, options.reducedMotion);
-  drawFiredTips(ctx, bank, world.firedTips, world.pins[0]?.reach ?? 25);
 
   // 6. Sparkling droplet bursts & glass crack sparks
   ctx.save();

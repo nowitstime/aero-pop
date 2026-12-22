@@ -175,13 +175,13 @@ function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
     return (
       <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
         <path
-          d="M12 1.8L13.7 7.4L17.7 6.3L16.6 10.3L22.2 12L16.6 13.7L17.7 17.7L13.7 16.6L12 22.2L10.3 16.6L6.3 17.7L7.4 13.7L1.8 12L7.4 10.3L6.3 6.3L10.3 7.4L12 1.8Z"
-          fill="#6fd3fb"
+          d="M12 1.8L14.2 9.8L22.2 12L14.2 14.2L12 22.2L9.8 14.2L1.8 12L9.8 9.8L12 1.8Z"
+          fill="#a6ebff"
           stroke="#0a66a8"
           strokeWidth="1.4"
           strokeLinejoin="round"
         />
-        <circle cx="12" cy="12" r="2.6" fill="#ffffff" />
+        <circle cx="12" cy="12" r="3.4" fill="#ffffff" stroke="#0a66a8" strokeWidth="1.2" />
       </svg>
     );
   }
@@ -279,7 +279,7 @@ function getPassiveSummary(
   const nextCount = getSpikeCount(level + 1);
   const label = `${count} spike${count === 1 ? '' : 's'}`;
   const regrow = `${getSpikeRegrowSeconds(level).toFixed(1)}s`;
-  if (level === 0) return 'Pops high bubbles · your pops fire its tips';
+  if (level === 0) return 'Pops high bubbles · your pops regrow its tips';
   if (isMax) return `${label} · tips regrow in ${regrow} (Max)`;
   return count === nextCount
     ? `${label} · tips regrow ${regrow} → ${getSpikeRegrowSeconds(level + 1).toFixed(1)}s`
