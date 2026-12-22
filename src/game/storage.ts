@@ -9,6 +9,7 @@ export const STORAGE_KEY = 'aero_pop_save_v5';
 export const BACKUP_KEY = 'aero_pop_save_v5_backup';
 export const MUTED_KEY = 'aero_pop_muted';
 export const SHOW_FPS_KEY = 'aero_pop_show_fps';
+export const THANKED_KEY = 'aero_pop_thanked';
 
 export function sanitizeNonNegInt(value: unknown, max?: number): number {
   const n = Number(value);
@@ -110,6 +111,24 @@ export function saveShowFps(show: boolean): void {
   try {
     if (typeof window === 'undefined') return;
     window.localStorage?.setItem(SHOW_FPS_KEY, show ? '1' : '0');
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+/** Whether the thank-you for maxing everything has been shown for this run */
+export function loadThanked(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(THANKED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveThanked(thanked: boolean): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage?.setItem(THANKED_KEY, thanked ? '1' : '0');
   } catch {
     // Ignore storage restrictions
   }

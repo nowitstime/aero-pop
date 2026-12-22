@@ -5,6 +5,7 @@ import { AeroPauseModal } from './components/AeroPauseModal';
 import { AeroTitleOverlay } from './components/AeroTitleOverlay';
 import { FpsCounter } from './components/FpsCounter';
 import { PerfReportDialog, PerfStatus } from './components/PerfPanel';
+import { ThankYouModal } from './components/ThankYouModal';
 import { UpgradeDrawer } from './components/UpgradeDrawer';
 import {
   adoptSavedProgress,
@@ -15,9 +16,11 @@ import {
   equipMode,
   findTopmostBubbleIndexAt,
   getWorldSnapshot,
+  isEverythingMaxed,
   loadMuted,
   loadSavedGame,
   loadShowFps,
+  loadThanked,
   parseRawSave,
   popBubbleAt,
   readRawSave,
@@ -26,6 +29,7 @@ import {
   saveGame,
   saveMuted,
   saveShowFps,
+  saveThanked,
   STORAGE_KEY,
   setRapidPointer,
   stepWorld,
@@ -67,6 +71,14 @@ function getInitialGameState(): GameState {
   return params.get('autostart') === '1' ? 'playing' : 'title';
 }
 
+/** Opening the game with ?thanks=1 shows the thank-you without maxing everything first */
+function isThanksPreview(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('thanks') === '1'
+  );
+}
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
@@ -97,6 +109,9 @@ export default function App() {
   const [perfSession, setPerfSession] = useState<PlayRecording | SpeedTest | null>(null);
   const [perfReport, setPerfReport] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [thanked, setThanked] = useState(loadThanked);
+  const [thanksPreview, setThanksPreview] = useState(isThanksPreview);
+  const [thanksOpen, setThanksOpen] = useState(false);
   const [isHoveringBubble, setIsHoveringBubble] = useState(false);
   const [bgFailed, setBgFailed] = useState(false);
   const [pwaState, setPwaState] = useState<PwaStateSnapshot>({
@@ -109,6 +124,9 @@ export default function App() {
 
   const drawerOpenRef = useRef(drawerOpen);
   drawerOpenRef.current = drawerOpen;
+
+  const thanksOpenRef = useRef(thanksOpen);
+  thanksOpenRef.current = thanksOpen;
 
   const perfSessionRef = useRef(perfSession);
   perfSessionRef.current = perfSession;
@@ -439,13 +457,14 @@ export default function App() {
   }, [flushSave, releaseRapid]);
 
   // Android hardware / gesture Back button stack:
-  // Drawer -> Playing, Pause -> Drawer/Playing, Playing -> Title, Title -> exit app naturally
+  // Thank-you -> Drawer/Playing, Drawer -> Playing, Pause -> Drawer/Playing, Playing -> Title, Title -> exit app naturally
   useEffect(() => {
     const nav = createBackNavController({
       initialView: gameStateRef.current === 'playing' ? 'playing' : 'title',
       onNavigate: (view) => {
         releaseRapid();
         setPerfReport(null);
+        setThanksOpen(false);
         if (view === 'title') {
           if (saveDirtyRef.current) flushSave();
           hoveredIdRef.current = null;
@@ -470,6 +489,39 @@ export default function App() {
     };
   }, [flushSave, releaseRapid]);
 
+  // Thank the player once when the last upgrade is maxed. A reset arms it again for the next run.
+  const everythingMaxed = isEverythingMaxed(progress.upgrades, progress.modes);
+  useEffect(() => {
+    if (!everythingMaxed && thanked) {
+      setThanked(false);
+      saveThanked(false);
+    }
+  }, [everythingMaxed, thanked]);
+
+  useEffect(() => {
+    if (gameState !== 'playing' || perfSession || thanksOpen) return;
+    if (thanksPreview) {
+      setThanksPreview(false);
+    } else if (everythingMaxed && !thanked) {
+      setThanked(true);
+      saveThanked(true);
+    } else {
+      return;
+    }
+    releaseRapid();
+    pointerPosRef.current = null;
+    setThanksOpen(true);
+    backNavRef.current?.push('thanks');
+    soundRef.current?.playTierComplete();
+  }, [everythingMaxed, gameState, perfSession, releaseRapid, thanked, thanksOpen, thanksPreview]);
+
+  const handleCloseThanks = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    setThanksOpen(false);
+    backNavRef.current?.popTo(drawerOpenRef.current ? 'drawer' : 'playing');
+  }, []);
+
   // Global keyboard shortcuts, pointer release safety & save flushing
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -482,6 +534,13 @@ export default function App() {
         if (key === 'Escape') {
           e.preventDefault();
           setPerfReport(null);
+        }
+        return;
+      }
+      if (thanksOpenRef.current) {
+        if (key === 'Escape') {
+          e.preventDefault();
+          handleCloseThanks();
         }
         return;
       }
@@ -576,6 +635,7 @@ export default function App() {
     };
   }, [
     handleStart,
+    handleCloseThanks,
     handleToggleMute,
     handleTogglePause,
     handleToggleDrawer,
@@ -1020,6 +1080,8 @@ export default function App() {
           onApplyUpdate={handleApplyUpdate}
         />
       )}
+
+      {thanksOpen && <ThankYouModal onClose={handleCloseThanks} />}
 
       {showFps && <FpsCounter />}
       {perfSession && <PerfStatus session={perfSession} />}

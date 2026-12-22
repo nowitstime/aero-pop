@@ -150,6 +150,14 @@ export function isUpgradeMaxed(id: AnyUpgradeId, currentLevel: number): boolean 
   return currentLevel >= getUpgradeConfig(id).maxLevel;
 }
 
+/** True once every upgrade and every popper style is at its top level */
+export function isEverythingMaxed(upgrades: UpgradeLevels, modes: ModeLevels): boolean {
+  return (
+    PASSIVE_UPGRADE_ORDER.every((id) => isUpgradeMaxed(id, upgrades[id])) &&
+    EQUIP_MODE_ORDER.every((id) => id === 'tap' || isUpgradeMaxed(id, modes[id]))
+  );
+}
+
 /**
  * Simulation-tuned compounding Value multiplier:
  * 1.16^lv with a crisp ×1.14 milestone bump every 10 levels (~127x at Lv 30).

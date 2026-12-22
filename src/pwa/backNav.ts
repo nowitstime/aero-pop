@@ -1,4 +1,4 @@
-export type NavView = 'title' | 'playing' | 'drawer' | 'paused';
+export type NavView = 'title' | 'playing' | 'drawer' | 'paused' | 'thanks';
 
 export interface HistoryLike {
   state: unknown;

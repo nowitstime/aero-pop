@@ -29,6 +29,9 @@ import {
   getValueMultiplier,
   hasSplashEcho,
   isBossUnlocked,
+  isEverythingMaxed,
+  EQUIP_MODE_ORDER,
+  PASSIVE_UPGRADE_ORDER,
   isTitanUnlocked,
   LEGACY_STORAGE_V1,
   LEGACY_STORAGE_V4,
@@ -1000,4 +1003,22 @@ test('summarizeRun handles zero-duration sample windows without Infinity or NaN'
     screenEnd: null,
   });
   assert.equal(line, 'ZeroSpan: too few frames');
+});
+
+test('everything counts as maxed only when every upgrade and style is at its top level', () => {
+  const world = createInitialWorld(400, 800);
+  for (const id of PASSIVE_UPGRADE_ORDER) world.upgrades[id] = getUpgradeConfig(id).maxLevel;
+  for (const id of EQUIP_MODE_ORDER) {
+    if (id !== 'tap') world.modes[id] = getUpgradeConfig(id).maxLevel;
+  }
+  assert.equal(isEverythingMaxed(world.upgrades, world.modes), true);
+
+  for (const id of PASSIVE_UPGRADE_ORDER) {
+    const upgrades = { ...world.upgrades, [id]: world.upgrades[id] - 1 };
+    assert.equal(isEverythingMaxed(upgrades, world.modes), false, id);
+  }
+  for (const id of ['rapid', 'splash', 'chain'] as const) {
+    const modes = { ...world.modes, [id]: world.modes[id] - 1 };
+    assert.equal(isEverythingMaxed(world.upgrades, modes), false, id);
+  }
 });
