@@ -227,6 +227,16 @@ const TOTAL_REACH = 170;
 const TOTAL_SPAN = 1.3;
 const MAX_BIG_CUES = 3;
 
+/** Next slot, stepping over totals that are still on screen so sparks never erase them */
+function takeCue(world: BubbleWorld): FloatingCue {
+  for (let i = 0; i < world.cues.length; i++) {
+    const cue = world.cues[world.cueCursor];
+    world.cueCursor = (world.cueCursor + 1) % world.cues.length;
+    if (!cue.active || cueStyle !== 'total' || cue.into) return cue;
+  }
+  return world.cues[world.cueCursor];
+}
+
 /** Floating "+pops" text */
 export function spawnPayoutCue(
   world: BubbleWorld,
@@ -266,9 +276,8 @@ export function spawnPayoutCue(
       best.y += (y0 - best.y) * 0.12;
       best.text = `+${formatCompactNumber(best.value)}`;
       best.freshMult = 1;
-      const spark = world.cues[world.cueCursor];
+      const spark = takeCue(world);
       if (spark !== best) {
-        world.cueCursor = (world.cueCursor + 1) % world.cues.length;
         Object.assign(spark, { active: true, x, y, vy: 0, life: 0, maxLife: 0.24, hue, isBoss: false, isCrystal, into: best });
       }
       return;
@@ -292,8 +301,7 @@ export function spawnPayoutCue(
     }
   }
 
-  const cue = world.cues[world.cueCursor];
-  world.cueCursor = (world.cueCursor + 1) % world.cues.length;
+  const cue = takeCue(world);
   cue.active = true;
   cue.x = Math.max(36, Math.min(world.width - 36, x));
   cue.y = y0;
