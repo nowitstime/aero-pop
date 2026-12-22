@@ -227,8 +227,9 @@ test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay
 
   const boss = bossWorld.bubbles.find((b) => b.kind === 'boss');
   assert.ok(boss, 'Boss bubble should be spawned');
-  assert.ok(boss.radius <= 32, 'Boss bubble should be compact and nimble');
-  assert.ok(boss.maxHp >= 10, 'Boss bubble should require many hits');
+  assert.ok(boss.radius <= 32, 'Boss bubble should stay compact');
+  assert.ok(boss.vy < 26, 'Boss bubble should drift slower than ordinary bubbles');
+  assert.ok(boss.maxHp >= 16, 'Boss bubble should require many hits');
   assert.ok(boss.baseValue >= 100, 'Boss jackpot should be large');
 
   // Shatter the boss manually and verify bossShatter sound event

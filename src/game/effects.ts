@@ -20,7 +20,7 @@ export const MAX_WAVES = 16;
 export const MAX_CHAIN_QUEUE = 28;
 
 export function createEmptyDroplet(): DropletParticle {
-  return { active: false, x: 0, y: 0, vx: 0, vy: 0, radius: 3, life: 0, maxLife: 0.4, hue: 195 };
+  return { active: false, x: 0, y: 0, vx: 0, vy: 0, radius: 3, life: 0, maxLife: 0.4, hue: 195, shard: false };
 }
 
 export function createEmptyRing(): PopRing {
@@ -34,6 +34,8 @@ export function createEmptyRing(): PopRing {
     maxLife: 0.3,
     hue: 195,
     isShockwave: false,
+    burstRadius: 0,
+    burstClear: true,
   };
 }
 
@@ -116,6 +118,7 @@ export function spawnCrackSparks(
     p.life = 0;
     p.maxLife = 0.24 + rng() * 0.14;
     p.hue = hue;
+    p.shard = false;
   }
 }
 
@@ -131,6 +134,7 @@ export function spawnTapRipple(world: BubbleWorld, x: number, y: number): void {
   ring.maxLife = 0.22;
   ring.hue = 196;
   ring.isShockwave = false;
+  ring.burstRadius = 0;
 }
 
 export function spawnPopEffects(
@@ -156,9 +160,11 @@ export function spawnPopEffects(
   ring.maxRadius =
     shockwaveRadius ?? radius * (isBoss ? 3.2 : isCrystal ? 2.0 : rarity > 0.35 ? 1.7 : 1.5);
   ring.life = 0;
-  ring.maxLife = isBoss ? 0.56 : shockwaveRadius ? 0.38 : isCrystal ? 0.34 : 0.28;
+  ring.maxLife = isBoss ? 0.56 : shockwaveRadius ? 0.38 : isCrystal ? 0.38 : 0.34;
   ring.hue = isBoss ? 48 : hue;
   ring.isShockwave = Boolean(shockwaveRadius) || isBoss;
+  ring.burstRadius = radius;
+  ring.burstClear = rarity <= 0;
 
   if (isBoss) {
     const outerRing = world.rings[world.ringCursor];
@@ -172,16 +178,17 @@ export function spawnPopEffects(
     outerRing.maxLife = 0.72;
     outerRing.hue = 195;
     outerRing.isShockwave = true;
+    outerRing.burstRadius = 0;
   }
 
   const dropletCount = isBoss
     ? 30
-    : Math.min(22, Math.max(7, Math.round(radius * 0.22 + rarity * 6 + (isCrystal ? 7 : 0))));
+    : Math.min(22, Math.max(9, Math.round(radius * 0.26 + rarity * 6 + (isCrystal ? 7 : 0))));
   for (let i = 0; i < dropletCount; i++) {
     const p = world.droplets[world.dropletCursor];
     world.dropletCursor = (world.dropletCursor + 1) % world.droplets.length;
     const angle = (i / dropletCount) * Math.PI * 2 + (rng() - 0.5) * 0.35;
-    const speed = (isBoss ? 145 : isCrystal ? 110 : 75) + rng() * (isBoss ? 185 : 145);
+    const speed = (isBoss ? 145 : isCrystal ? 110 : 95) + rng() * (isBoss ? 185 : 145);
     p.active = true;
     p.x = x + Math.cos(angle) * radius * 0.72;
     p.y = y + Math.sin(angle) * radius * 0.72;
@@ -191,6 +198,7 @@ export function spawnPopEffects(
     p.life = 0;
     p.maxLife = (isBoss ? 0.52 : 0.34) + rng() * 0.24;
     p.hue = isBoss ? (i * 29 + hue) % 360 : (hue + (rng() - 0.5) * 34 + 360) % 360;
+    p.shard = i % 2 === 0;
   }
 
   const cue = world.cues[world.cueCursor];
@@ -200,7 +208,7 @@ export function spawnPopEffects(
   cue.y = Math.max(52, y - radius * 0.15);
   cue.vy = y < 60 ? 22 : isBoss ? -42 : -52;
   cue.life = 0;
-  cue.maxLife = isBoss ? 1.15 : isCrystal || rarity > 0.35 ? 0.82 : 0.62;
+  cue.maxLife = isBoss ? 1.15 : isCrystal || rarity > 0.35 ? 0.88 : 0.7;
   cue.text =
     freshMult >= 1.25
       ? `+${formatCompactNumber(payout)} ×${freshMult.toFixed(1).replace(/\.0$/, '')}`

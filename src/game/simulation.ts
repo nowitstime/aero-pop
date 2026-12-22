@@ -243,7 +243,7 @@ export function createBubble(
 }
 
 /**
- * Spawns a compact, armored, nimble Sovereign Boss bubble worth a massive jackpot.
+ * Spawns a compact, heavily armored, slow-drifting Sovereign Boss bubble worth a massive jackpot.
  */
 export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bubble {
   const isCompact = world.width < 640;
@@ -254,8 +254,9 @@ export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bu
 
   const maxHp = getBossHp(world.upgrades.power, world.upgrades.rarity);
   const baseValue = getBossBaseValue(world.upgrades.rarity, world.upgrades.power);
-  const flowBoost = 1 + world.upgrades.flow * 0.06;
-  const vy = (32 + rng() * 8) * flowBoost * 0.92;
+  // Drifts slowly, and mostly ignores Bubble Flow, so its larger health pool can be worn down
+  const flowBoost = 1 + world.upgrades.flow * 0.02;
+  const vy = (19 + rng() * 5) * flowBoost;
 
   return {
     id: world.nextId++,
@@ -269,7 +270,7 @@ export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bu
     pinGlances: 0,
     pinImmuneTimer: 0,
     swayAmp: 16 + rng() * 8,
-    swaySpeed: 1.15 + rng() * 0.4,
+    swaySpeed: 0.6 + rng() * 0.25,
     swayPhase: rng() * Math.PI * 2,
     wobbleSpeed: 2.1,
     wobblePhase: rng() * Math.PI * 2,
