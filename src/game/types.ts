@@ -36,9 +36,9 @@ export interface Bubble {
   radius: number;
   vx: number;
   vy: number;
-  /** Number of times this bubble glanced off a star (max 2 before guaranteed pass-through) */
+  /** Number of times this bubble glanced off a spike (max 2 before guaranteed pass-through) */
   pinGlances: number;
-  /** Brief grace timer preventing repeated hits or stalling near stars */
+  /** Brief grace timer preventing repeated hits or stalling near spikes */
   pinImmuneTimer: number;
   swayAmp: number;
   swaySpeed: number;
@@ -63,27 +63,41 @@ export interface Bubble {
   scaleIn: number;
 }
 
-export interface SkyStar {
+export interface SkySpike {
   id: number;
+  /** Center of the lane this spike patrols */
   baseX: number;
   baseY: number;
+  laneHalf: number;
   x: number;
   y: number;
-  armRadius: number;
+  /** Current sideways glide speed */
+  vx: number;
+  reach: number;
   angle: number;
   spinSpeed: number;
   spinBoost: number;
-  swayAmp: number;
-  swaySpeed: number;
-  swayPhase: number;
   bobAmp: number;
   bobSpeed: number;
   bobPhase: number;
+  /** Springy vertical recoil offset and its speed */
+  recoil: number;
+  recoilV: number;
+  /** Growth of each tip: 1 = sharp and ready to pierce, below 1 = still regrowing */
+  tips: number[];
   flash: number;
 }
 
-/** Backward-compatible alias */
-export type CeilingPin = SkyStar;
+/** A tip fired by a spike, homing in on its target bubble */
+export interface FiredTip {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  targetId: number;
+  damage: number;
+  life: number;
+}
 
 export interface SplashWave {
   active: boolean;
@@ -267,7 +281,11 @@ export interface BubbleWorld {
   modes: ModeLevels;
   equippedMode: EquipModeId;
   rapid: RapidPointerState;
-  pins: SkyStar[];
+  pins: SkySpike[];
+  /** Progress (0..1) toward firing the next tip, earned by the player's own pops */
+  spikeCharge: number;
+  spikeFireCooldown: number;
+  firedTips: FiredTip[];
   bubbles: Bubble[];
   waves: SplashWave[];
   waveCursor: number;

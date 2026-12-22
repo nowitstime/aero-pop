@@ -49,9 +49,9 @@ export const PASSIVE_UPGRADE_CONFIGS: Record<PassiveUpgradeId, UpgradeConfig> = 
   },
   pins: {
     id: 'pins',
-    name: 'Sky Stars',
-    baseCost: 75,
-    growth: 1.68,
+    name: 'Sky Spikes',
+    baseCost: 45,
+    growth: 1.74,
     maxLevel: 20,
   },
 };
@@ -92,9 +92,6 @@ export const EQUIP_MODE_ORDER: EquipModeId[] = ['tap', 'rapid', 'splash', 'chain
 
 export const CRYSTAL_UNLOCK_RARITY_LEVEL = 3;
 export const BOSS_UNLOCK_RARITY_LEVEL = 5;
-
-export const PIN_LENGTH_PX = 38;
-export const PIN_HALF_BASE_PX = 8.5;
 
 export function formatCompactNumber(value: number): string {
   const n = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
@@ -230,20 +227,57 @@ export function getBossBaseValue(rarityLevel: number, powerLevel: number): numbe
   return Math.max(30, Math.round(spectrumAnchor * (16 + Math.min(14, pow * 0.55))));
 }
 
-/** Floating 4-point Sky Star count: airy constellation capped at 15 stars */
-export function getSkyStarCount(pinsLevel: number): number {
-  const lv = Math.max(0, Math.min(PASSIVE_UPGRADE_CONFIGS.pins.maxLevel, Math.floor(pinsLevel)));
-  if (lv === 0) return 0;
-  if (lv <= 10) return lv;
-  return 10 + Math.floor((lv - 10) / 2);
+function clampSpikeLevel(pinsLevel: number): number {
+  return Math.max(1, Math.min(PASSIVE_UPGRADE_CONFIGS.pins.maxLevel, Math.floor(pinsLevel)));
 }
 
-export function getSkyStarArmRadius(pinsLevel: number): number {
-  const lv = Math.max(1, Math.min(PASSIVE_UPGRADE_CONFIGS.pins.maxLevel, Math.floor(pinsLevel)));
-  return Math.round(18 + (lv - 1) * 0.65);
+/** Levels at which another Sky Spike joins the sky */
+const SPIKE_COUNT_LEVELS = [1, 3, 6, 10, 14, 18];
+
+/** Sky Spike count: 1 at Lv 1 -> 6 at Lv 18 */
+export function getSpikeCount(pinsLevel: number): number {
+  return SPIKE_COUNT_LEVELS.filter((lv) => pinsLevel >= lv).length;
 }
 
-export function getSkyStarDamage(pinsLevel: number, powerLevel: number): number {
+/** Tips per spike; each pierce spends one. 4 at Lv 1 -> 8 at Lv 20 */
+export function getSpikeTipCount(pinsLevel: number): number {
+  return 4 + Math.floor(clampSpikeLevel(pinsLevel) / 5);
+}
+
+/**
+ * Seconds a spike needs to regrow one spent tip: 4s at Lv 1 -> 0.82s at Lv 20.
+ * This caps what spikes earn on their own at roughly half the sky.
+ */
+export function getSpikeRegrowSeconds(pinsLevel: number): number {
+  return 4 * Math.pow(0.92, clampSpikeLevel(pinsLevel) - 1);
+}
+
+/**
+ * Fraction of a tip earned by every bubble the player pops: 0.12 at Lv 1 -> 0.4 at Lv 20.
+ * It regrows spent tips first, then builds toward firing one.
+ */
+export function getSpikeChargePerPop(pinsLevel: number): number {
+  return 0.12 + (clampSpikeLevel(pinsLevel) - 1) * 0.0148;
+}
+
+/** Shortest gap between fired tips: 0.7s at Lv 1 -> 0.2s at Lv 20 */
+export function getSpikeFireCooldown(pinsLevel: number): number {
+  return 0.7 - (clampSpikeLevel(pinsLevel) - 1) * 0.0263;
+}
+
+/** Fired tips hit harder than a pierce, so active play cracks Crystals and Bosses */
+export const FIRED_TIP_DAMAGE_MULT = 2;
+
+export function getSpikeReach(pinsLevel: number): number {
+  return 25 + (clampSpikeLevel(pinsLevel) - 1) * 0.4;
+}
+
+/** Top sideways speed (px/s) while a spike lines up with a rising bubble */
+export function getSpikeGlideSpeed(pinsLevel: number): number {
+  return 60 + (clampSpikeLevel(pinsLevel) - 1) * 9;
+}
+
+export function getSpikeDamage(pinsLevel: number, powerLevel: number): number {
   const lv = Math.max(0, Math.floor(pinsLevel));
   return Math.max(1, Math.round(getPopDamage(powerLevel) * (0.8 + lv * 0.05)));
 }

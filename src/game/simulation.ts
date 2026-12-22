@@ -16,9 +16,15 @@ import {
   getRapidBeams,
   getRapidFireRate,
   getRapidReach,
-  getSkyStarArmRadius,
-  getSkyStarCount,
-  getSkyStarDamage,
+  FIRED_TIP_DAMAGE_MULT,
+  getSpikeChargePerPop,
+  getSpikeCount,
+  getSpikeDamage,
+  getSpikeFireCooldown,
+  getSpikeGlideSpeed,
+  getSpikeReach,
+  getSpikeRegrowSeconds,
+  getSpikeTipCount,
   getSplashMaxHits,
   getSplashRadius,
   getTargetBubbleCount,
@@ -60,13 +66,14 @@ import type {
   BubbleWorld,
   BuyUpgradeResult,
   EquipModeId,
+  FiredTip,
   ModeLevels,
   PassiveUpgradeId,
   PopResult,
   ProgressState,
   Rng,
   SavedGameData,
-  SkyStar,
+  SkySpike,
   SoundEvent,
   StepResult,
   UnlockableModeId,
@@ -102,51 +109,127 @@ export function getWorldSnapshot(world: BubbleWorld): ProgressState {
 }
 
 /**
- * Arranges floating 4-point glass Sky Stars in an airy upper-sky constellation
- * positioned cleanly beneath the HUD so bubbles drift up into their spinning tips.
+ * Splits the upper sky into one patrol lane per Sky Spike, just beneath the HUD.
+ * Existing spikes keep their position and tips when the count or window size changes.
  */
-export function syncCeilingPins(world: BubbleWorld): void {
-  const count = getSkyStarCount(world.upgrades.pins);
-  if (count === 0) {
-    world.pins = [];
-    return;
-  }
-
-  const armRadius = getSkyStarArmRadius(world.upgrades.pins);
-  const margin = Math.min(76, Math.max(36, world.width * 0.09));
-  const span = Math.max(80, world.width - margin * 2);
-  const topBand = Math.max(122, world.height * 0.17);
-  const botBand = Math.max(195, world.height * 0.30);
-  const nextStars: SkyStar[] = [];
+export function syncSpikes(world: BubbleWorld): void {
+  const count = getSpikeCount(world.upgrades.pins);
+  const reach = getSpikeReach(world.upgrades.pins);
+  const tipCount = getSpikeTipCount(world.upgrades.pins);
+  const laneWidth = world.width / Math.max(1, count);
+  const topBand = Math.max(140, world.height * 0.19);
+  const stagger = Math.max(56, world.height * 0.075);
+  const next: SkySpike[] = [];
 
   for (let i = 0; i < count; i++) {
-    const frac = count === 1 ? 0.5 : i / (count - 1);
-    const baseX = margin + frac * span;
-    const altOffset = i % 2 === 0 ? 0 : (botBand - topBand) * 0.62;
-    const archOffset = Math.sin(frac * Math.PI) * 18;
-    const baseY = topBand + altOffset + archOffset;
+    const baseX = laneWidth * (i + 0.5);
+    const baseY = topBand + (i % 2 === 0 ? 0 : stagger);
     const prev = world.pins[i];
-
-    nextStars.push({
+    const spike: SkySpike = {
       id: i + 1,
       baseX,
       baseY,
-      x: baseX,
-      y: baseY,
-      armRadius,
+      laneHalf: laneWidth / 2,
+      x: prev ? prev.x : baseX,
+      y: prev ? prev.y : baseY,
+      vx: prev ? prev.vx : 0,
+      reach,
       angle: prev ? prev.angle : i * 0.65,
       spinSpeed: (i % 2 === 0 ? 1 : -1) * (0.42 + (i % 3) * 0.12),
       spinBoost: prev ? prev.spinBoost : 0,
-      swayAmp: Math.min(11, Math.max(6, span / Math.max(10, count * 5))),
-      swaySpeed: 0.44 + (i % 4) * 0.09,
-      swayPhase: i * 1.15,
       bobAmp: 5 + (i % 3) * 2,
       bobSpeed: 0.72 + (i % 3) * 0.16,
       bobPhase: i * 0.9,
+      recoil: prev ? prev.recoil : 0,
+      recoilV: prev ? prev.recoilV : 0,
+      tips: Array.from({ length: tipCount }, (_, k) => prev?.tips[k] ?? 1),
       flash: prev ? prev.flash : 0,
-    });
+    };
+    spike.x = clampToLane(spike, spike.x);
+    next.push(spike);
   }
-  world.pins = nextStars;
+  world.pins = next;
+}
+
+function clampToLane(spike: SkySpike, x: number): number {
+  const half = Math.max(0, spike.laneHalf - spike.reach);
+  return Math.max(spike.baseX - half, Math.min(spike.baseX + half, x));
+}
+
+/** Grows the most advanced unfinished tip, so spikes sharpen one tip at a time */
+function growSpikeTip(spike: SkySpike, amount: number): void {
+  let best = -1;
+  for (let k = 0; k < spike.tips.length; k++) {
+    if (spike.tips[k] < 1 && (best === -1 || spike.tips[k] > spike.tips[best])) best = k;
+  }
+  if (best !== -1) spike.tips[best] = Math.min(1, spike.tips[best] + amount);
+}
+
+/** Each bubble the player pops sharpens the bluntest spike, or charges a shot once all are sharp */
+function chargeSpikesFromPop(world: BubbleWorld): void {
+  let bluntest: SkySpike | null = null;
+  let lowest = Infinity;
+  for (const spike of world.pins) {
+    let sharpness = 0;
+    for (const tip of spike.tips) sharpness += tip;
+    if (sharpness < spike.tips.length && sharpness < lowest) {
+      lowest = sharpness;
+      bluntest = spike;
+    }
+  }
+  const charge = getSpikeChargePerPop(world.upgrades.pins);
+  if (!bluntest) {
+    if (world.pins.length > 0) world.spikeCharge = Math.min(1, world.spikeCharge + charge);
+    return;
+  }
+  growSpikeTip(bluntest, charge);
+  bluntest.flash = Math.max(bluntest.flash, 0.4);
+}
+
+/** The next bubble due to rise past this spike inside its lane */
+function findSpikeTarget(world: BubbleWorld, spike: SkySpike): Bubble | null {
+  const lookAhead = world.height * 0.34;
+  let best: Bubble | null = null;
+  for (const b of world.bubbles) {
+    if (b.pinImmuneTimer > 0 || Math.abs(b.x - spike.baseX) > spike.laneHalf) continue;
+    const below = b.y - spike.y;
+    if (below < -b.radius || below > lookAhead) continue;
+    if (!best || b.y < best.y) best = b;
+  }
+  return best;
+}
+
+function stepSpikes(
+  world: BubbleWorld,
+  dt: number,
+  enableActivePlay: boolean,
+  reducedMotion: boolean
+): void {
+  const motionScale = reducedMotion ? 0.25 : 1;
+  const glideSpeed = getSpikeGlideSpeed(world.upgrades.pins);
+  const growth = dt / getSpikeRegrowSeconds(world.upgrades.pins);
+
+  for (const spike of world.pins) {
+    growSpikeTip(spike, growth);
+
+    const armed = enableActivePlay && spike.tips.some((tip) => tip >= 1);
+    const target = armed ? findSpikeTarget(world, spike) : null;
+    const goalX = clampToLane(spike, target ? target.x : spike.baseX);
+    const maxSpeed = target ? glideSpeed : glideSpeed * 0.35;
+    const wantedVx = Math.max(-maxSpeed, Math.min(maxSpeed, (goalX - spike.x) * 3.5));
+    spike.vx += (wantedVx - spike.vx) * Math.min(1, dt * 7);
+    spike.x = clampToLane(spike, spike.x + spike.vx * dt);
+    spike.y =
+      spike.baseY +
+      Math.cos(world.time * spike.bobSpeed + spike.bobPhase) * spike.bobAmp * motionScale +
+      spike.recoil * motionScale;
+    spike.recoilV += (-150 * spike.recoil - 13 * spike.recoilV) * dt;
+    spike.recoil += spike.recoilV * dt;
+
+    spike.angle += (spike.spinSpeed + spike.spinBoost) * motionScale * dt;
+    if (spike.spinBoost > 0) spike.spinBoost = Math.max(0, spike.spinBoost - dt * 5.2);
+    if (spike.flash > 0) spike.flash = Math.max(0, spike.flash - dt * 3.4);
+  }
 }
 
 /**
@@ -353,6 +436,9 @@ export function createInitialWorld(
     equippedMode,
     rapid: { held: false, x: safeW * 0.5, y: safeH * 0.5, cooldown: 0, fireFlash: 0 },
     pins: [],
+    spikeCharge: 0,
+    spikeFireCooldown: 0,
+    firedTips: [],
     bubbles: [],
     waves: Array.from({ length: MAX_WAVES }, createEmptyWave),
     waveCursor: 0,
@@ -370,7 +456,7 @@ export function createInitialWorld(
     cueCursor: 0,
   };
 
-  syncCeilingPins(world);
+  syncSpikes(world);
   seedInitialBubbles(world, rng);
 
   return world;
@@ -390,7 +476,7 @@ export function resizeWorld(world: BubbleWorld, width: number, height: number): 
     b.x = clampX(b.x * scaleX, b.radius, nextW);
     b.y *= scaleY;
   }
-  syncCeilingPins(world);
+  syncSpikes(world);
 }
 
 /** True once enough of a bubble has risen into view for auto-targeting styles to hit it */
@@ -414,7 +500,7 @@ export function adoptSavedProgress(
   if (world.equippedMode !== 'tap' && world.modes[world.equippedMode] <= 0) {
     world.equippedMode = 'tap';
   }
-  syncCeilingPins(world);
+  syncSpikes(world);
   return getWorldSnapshot(world);
 }
 
@@ -440,7 +526,8 @@ function damageBubbleAtIndex(
   damage: number,
   rng: Rng,
   shockwaveRadius?: number,
-  isManual = true
+  isManual = true,
+  chargesSpikes = isManual
 ): {
   bubble: Bubble;
   popped: boolean;
@@ -468,6 +555,7 @@ function damageBubbleAtIndex(
   const payout = getBubblePayout(bubble, world.upgrades.value, freshMult);
   world.pops += payout;
   world.totalPopped += payout;
+  if (chargesSpikes) chargeSpikesFromPop(world);
 
   // Minimalist air-breeze ripple pushing neighboring bubbles gently sideways
   applyPopBreeze(world, bubble.x, bubble.y, wasBoss ? 56 : wasCrystal ? 36 : 24);
@@ -684,29 +772,126 @@ function fireRapidVolley(
   };
 }
 
-function doesStarPierceBubble(star: SkyStar, bubble: Bubble): boolean {
-  const dx = bubble.x - star.x;
-  const dy = bubble.y - star.y;
-  const maxCheck = bubble.radius + star.armRadius + 6;
-  if (dx * dx + dy * dy > maxCheck * maxCheck) return false;
+/** A bubble brushing a blunt spike slides around it instead of passing straight through */
+function nudgeAroundSpike(spike: SkySpike, bubble: Bubble, dt: number): void {
+  const dx = bubble.x - spike.x;
+  const dy = bubble.y - spike.y;
+  const contact = bubble.radius + spike.reach * 0.6;
+  const dSq = dx * dx + dy * dy;
+  if (dSq >= contact * contact) return;
+  const overlap = 1 - Math.sqrt(dSq) / contact;
+  const side = dx >= 0 ? 1 : -1;
+  bubble.vx = Math.max(-110, Math.min(110, bubble.vx + side * overlap * 900 * dt));
+}
 
-  // Core collision
-  const coreHitR = bubble.radius + star.armRadius * 0.42;
-  if (dx * dx + dy * dy <= coreHitR * coreHitR) return true;
+const FIRED_TIP_SPEED = 620;
 
-  // 4-point spinning glass tips
-  for (let k = 0; k < 4; k++) {
-    const tipAngle = star.angle + (k * Math.PI) / 2;
-    const tx = star.x + Math.cos(tipAngle) * star.armRadius;
-    const ty = star.y + Math.sin(tipAngle) * star.armRadius;
-    const tdx = bubble.x - tx;
-    const tdy = bubble.y - ty;
-    const tipHitR = bubble.radius + 3;
-    if (tdx * tdx + tdy * tdy <= tipHitR * tipHitR) {
-      return true;
+/** Bosses first, then Crystals, then whichever visible bubble is worth the most */
+function findFiredTipTarget(world: BubbleWorld): Bubble | null {
+  const priority = (b: Bubble) => (b.kind === 'boss' ? 2 : b.kind === 'crystal' ? 1 : 0);
+  let best: Bubble | null = null;
+  for (const b of world.bubbles) {
+    if (b.y > world.height || b.y < 0) continue;
+    if (world.firedTips.some((t) => t.targetId === b.id) && b.kind !== 'boss') continue;
+    const lead = best ? priority(b) - priority(best) : 1;
+    if (lead > 0 || (lead === 0 && best && b.baseValue > best.baseValue)) best = b;
+  }
+  return best;
+}
+
+/** Spends one sharp tip from the nearest spike once the player's pops have charged a shot */
+function tryFireTip(world: BubbleWorld): boolean {
+  if (world.spikeCharge < 1 || world.spikeFireCooldown > 0) return false;
+  const target = findFiredTipTarget(world);
+  if (!target) return false;
+
+  let shooter: SkySpike | null = null;
+  let shooterDist = Infinity;
+  for (const spike of world.pins) {
+    const dist = Math.hypot(target.x - spike.x, target.y - spike.y);
+    if (dist < shooterDist && spike.tips.some((tip) => tip >= 1)) {
+      shooter = spike;
+      shooterDist = dist;
     }
   }
-  return false;
+  if (!shooter) return false;
+
+  const ux = (target.x - shooter.x) / Math.max(1, shooterDist);
+  const uy = (target.y - shooter.y) / Math.max(1, shooterDist);
+  // Launch whichever sharp tip already points closest to the target
+  let tip = -1;
+  let bestDot = -Infinity;
+  for (let k = 0; k < shooter.tips.length; k++) {
+    if (shooter.tips[k] < 1) continue;
+    const a = shooter.angle + (k * Math.PI * 2) / shooter.tips.length;
+    const dot = Math.cos(a) * ux + Math.sin(a) * uy;
+    if (dot > bestDot) {
+      bestDot = dot;
+      tip = k;
+    }
+  }
+
+  shooter.tips[tip] = 0;
+  shooter.flash = 1;
+  shooter.spinBoost = 3.2;
+  shooter.vx -= ux * 50;
+  shooter.recoilV -= uy * 90;
+  world.spikeCharge = 0;
+  world.spikeFireCooldown = getSpikeFireCooldown(world.upgrades.pins);
+  world.firedTips.push({
+    x: shooter.x + ux * shooter.reach,
+    y: shooter.y + uy * shooter.reach,
+    vx: ux * FIRED_TIP_SPEED,
+    vy: uy * FIRED_TIP_SPEED,
+    targetId: target.id,
+    damage: getSpikeDamage(world.upgrades.pins, world.upgrades.power) * FIRED_TIP_DAMAGE_MULT,
+    life: 2.5,
+  });
+  return true;
+}
+
+/** Moves a fired tip and returns the index of the bubble it struck, or -1 */
+function stepFiredTip(world: BubbleWorld, tip: FiredTip, dt: number): number {
+  const targetIdx = world.bubbles.findIndex((b) => b.id === tip.targetId);
+  if (targetIdx !== -1) {
+    const b = world.bubbles[targetIdx];
+    const dist = Math.hypot(b.x - tip.x, b.y - tip.y);
+    if (dist <= b.radius + FIRED_TIP_SPEED * dt) return targetIdx;
+    tip.vx = ((b.x - tip.x) / dist) * FIRED_TIP_SPEED;
+    tip.vy = ((b.y - tip.y) / dist) * FIRED_TIP_SPEED;
+  }
+  tip.x += tip.vx * dt;
+  tip.y += tip.vy * dt;
+  tip.life -= dt;
+  return -1;
+}
+
+/** Index of the sharp tip that pierces this bubble, or -1 when nothing sharp touches it */
+function findPiercingTip(spike: SkySpike, bubble: Bubble): number {
+  const dx = bubble.x - spike.x;
+  const dy = bubble.y - spike.y;
+  const dSq = dx * dx + dy * dy;
+  const maxCheck = bubble.radius + spike.reach + 4;
+  if (dSq > maxCheck * maxCheck) return -1;
+
+  const coreHitR = bubble.radius + spike.reach * 0.45;
+  const touchesCore = dSq <= coreHitR * coreHitR;
+  const tipHitR = bubble.radius + 3;
+  let best = -1;
+  let bestSq = touchesCore ? Infinity : tipHitR * tipHitR;
+
+  for (let k = 0; k < spike.tips.length; k++) {
+    if (spike.tips[k] < 1) continue;
+    const tipAngle = spike.angle + (k * Math.PI * 2) / spike.tips.length;
+    const tdx = dx - Math.cos(tipAngle) * spike.reach;
+    const tdy = dy - Math.sin(tipAngle) * spike.reach;
+    const tSq = tdx * tdx + tdy * tdy;
+    if (tSq <= bestSq) {
+      bestSq = tSq;
+      best = k;
+    }
+  }
+  return best;
 }
 
 export function stepWorld(
@@ -753,19 +938,7 @@ export function stepWorld(
 
   world.time += simDt;
 
-  // Update floating 4-point Sky Stars
-  const swayScale = reducedMotion ? 0.25 : 1;
-  const spinScale = reducedMotion ? 0.25 : 1;
-  for (let i = 0; i < world.pins.length; i++) {
-    const star = world.pins[i];
-    star.x =
-      star.baseX + Math.sin(world.time * star.swaySpeed + star.swayPhase) * star.swayAmp * swayScale;
-    star.y =
-      star.baseY + Math.cos(world.time * star.bobSpeed + star.bobPhase) * star.bobAmp * swayScale;
-    star.angle += (star.spinSpeed + star.spinBoost) * spinScale * dt;
-    if (star.spinBoost > 0) star.spinBoost = Math.max(0, star.spinBoost - dt * 5.2);
-    if (star.flash > 0) star.flash = Math.max(0, star.flash - dt * 3.4);
-  }
+  stepSpikes(world, simDt, enableActivePlay, reducedMotion);
 
   let poppedCount = 0;
   let crackedCount = 0;
@@ -896,9 +1069,34 @@ export function stepWorld(
     }
   }
 
-  // 4. Update active bubbles & UNSTICKABLE 4-Point Sky Star tip-pierce collisions
+  // 4. Fire charged spike tips and land the ones in flight
+  world.spikeFireCooldown = Math.max(0, world.spikeFireCooldown - simDt);
+  if (enableActivePlay) {
+    if (tryFireTip(world)) soundEvents.push({ type: 'pinDeflect' });
+    for (let i = world.firedTips.length - 1; i >= 0; i--) {
+      const tip = world.firedTips[i];
+      const hitIdx = stepFiredTip(world, tip, simDt);
+      if (hitIdx === -1) {
+        if (tip.life <= 0) world.firedTips.splice(i, 1);
+        continue;
+      }
+      world.firedTips.splice(i, 1);
+      // Earned by the player's pops, so it pays Fresh Catch, but it can't charge another shot
+      const dmgRes = damageBubbleAtIndex(world, hitIdx, tip.damage, rng, undefined, true, false);
+      const out = recordPopOutcome(dmgRes, soundEvents, true);
+      poppedCount += out.popped;
+      crackedCount += out.cracked;
+      valueEarned += out.valueEarned;
+      if (out.crystalShattered) crystalShattered = true;
+      if (out.bossShattered) bossShattered = true;
+      if (out.rarity > highestRarity) highestRarity = out.rarity;
+    }
+  }
+
+  // 5. Update active bubbles & Sky Spike pierces
   const driftScale = reducedMotion ? 0.72 : 1;
-  const starDamage = getSkyStarDamage(world.upgrades.pins, world.upgrades.power);
+  const swayScale = reducedMotion ? 0.25 : 1;
+  const spikeDamage = getSpikeDamage(world.upgrades.pins, world.upgrades.power);
   let hasActiveBoss = false;
 
   for (let i = world.bubbles.length - 1; i >= 0; i--) {
@@ -906,7 +1104,7 @@ export function stepWorld(
     if (b.kind === 'boss') hasActiveBoss = true;
     b.age += simDt;
 
-    // Bubbles ALWAYS rise continuously upward (never reversed downward by stars!)
+    // Bubbles ALWAYS rise continuously upward (never reversed downward by spikes!)
     b.y -= b.vy * driftScale * simDt;
 
     if (b.vx !== 0) {
@@ -929,16 +1127,24 @@ export function stepWorld(
     b.x = clampX(targetX, b.radius, world.width);
 
     if (enableActivePlay && world.pins.length > 0 && b.pinImmuneTimer <= 0) {
-      let poppedByStar = false;
+      let poppedBySpike = false;
 
       for (let sIdx = 0; sIdx < world.pins.length; sIdx++) {
-        const star = world.pins[sIdx];
-        if (!doesStarPierceBubble(star, b)) continue;
+        const spike = world.pins[sIdx];
+        const tip = findPiercingTip(spike, b);
+        if (tip === -1) {
+          nudgeAroundSpike(spike, b, simDt);
+          continue;
+        }
 
-        star.flash = 1;
-        star.spinBoost = 3.2;
+        spike.tips[tip] = 0;
+        spike.flash = 1;
+        spike.spinBoost = 3.2;
+        // The hit knocks the spike back; it springs home again
+        spike.recoilV -= Math.min(110, b.radius * 2.4);
+        spike.vx += (b.x >= spike.x ? -1 : 1) * 40;
 
-        const dmgRes = damageBubbleAtIndex(world, i, starDamage, rng, undefined, false);
+        const dmgRes = damageBubbleAtIndex(world, i, spikeDamage, rng, undefined, false);
         const out = recordPopOutcome(dmgRes, soundEvents, true, 'pinDeflect');
         poppedCount += out.popped;
         crackedCount += out.cracked;
@@ -948,10 +1154,10 @@ export function stepWorld(
         if (out.rarity > highestRarity) highestRarity = out.rarity;
 
         if (dmgRes.popped) {
-          poppedByStar = true;
+          poppedBySpike = true;
         } else {
           // Surviving multi-HP crystal or boss glides past cleanly so nothing ever stalls
-          const dx = b.x - star.x;
+          const dx = b.x - spike.x;
           b.pinImmuneTimer = 0.75;
           b.vx = (dx >= 0 ? 1 : -1) * 65;
           pinDeflected = true;
@@ -959,7 +1165,7 @@ export function stepWorld(
         break;
       }
 
-      if (poppedByStar) continue;
+      if (poppedBySpike) continue;
     }
 
     if (b.y + b.radius * 1.2 < -8) {
@@ -967,7 +1173,7 @@ export function stepWorld(
     }
   }
 
-  // 5. Spawn replacement bubbles
+  // 6. Spawn replacement bubbles
   const targetCount = getTargetBubbleCount(world.width, world.height, world.upgrades.flow);
   world.spawnTimer -= dt;
   if (world.spawnTimer <= 0 && world.bubbles.length < targetCount) {
@@ -990,7 +1196,7 @@ export function stepWorld(
     world.spawnTimer = Math.max(0.05, baseDelay * flowFactor);
   }
 
-  // 6. Spawn periodic Sovereign Boss bubble once Prism Rarity Lv 5+ is unlocked
+  // 7. Spawn periodic Sovereign Boss bubble once Prism Rarity Lv 5+ is unlocked
   if (enableActivePlay && isBossUnlocked(world.upgrades.rarity) && !hasActiveBoss) {
     world.bossTimer -= dt;
     if (world.bossTimer <= 0) {
@@ -1266,7 +1472,7 @@ export function buyPassiveUpgrade(world: BubbleWorld, id: PassiveUpgradeId): Buy
   world.pops -= cost;
   world.upgrades[id] = currentLevel + 1;
 
-  if (id === 'pins') syncCeilingPins(world);
+  if (id === 'pins') syncSpikes(world);
   if (id === 'flow') world.spawnTimer = Math.min(world.spawnTimer, 0.05);
   if (id === 'rarity' && world.upgrades.rarity === 5) {
     // Reward unlocking Sovereign Bosses with an excited first arrival soon!
@@ -1325,6 +1531,9 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.rapid.cooldown = 0;
   world.rapid.fireFlash = 0;
   world.bubbles = [];
+  world.spikeCharge = 0;
+  world.spikeFireCooldown = 0;
+  world.firedTips = [];
 
   for (let i = 0; i < world.arcs.length; i++) world.arcs[i].active = false;
   for (let i = 0; i < world.rapidBeams.length; i++) world.rapidBeams[i].active = false;
@@ -1334,7 +1543,7 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   for (let i = 0; i < world.rings.length; i++) world.rings[i].active = false;
   for (let i = 0; i < world.cues.length; i++) world.cues[i].active = false;
 
-  syncCeilingPins(world);
+  syncSpikes(world);
   seedInitialBubbles(world, rng);
   return getWorldSnapshot(world);
 }

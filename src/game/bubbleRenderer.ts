@@ -7,7 +7,8 @@ import {
   type ChainArc,
   type RapidBeam,
   type RapidPointerState,
-  type SkyStar,
+  type FiredTip,
+  type SkySpike,
   type SplashWave,
 } from './bubbleEngine';
 
@@ -26,7 +27,8 @@ interface BubbleSpriteBank {
   baseNormal: HTMLCanvasElement;
   baseHovered: HTMLCanvasElement;
   spectrum: HTMLCanvasElement[];
-  starSprite: HTMLCanvasElement;
+  spikeTip: HTMLCanvasElement;
+  spikeCore: HTMLCanvasElement;
 }
 
 interface BokehMote {
@@ -216,116 +218,85 @@ function createBubbleSprite(hue: number | null, isHovered: boolean): HTMLCanvasE
   return off;
 }
 
-function createStarSprite(): HTMLCanvasElement {
-  const size = 96;
-  const half = size * 0.5;
-  const arm = 38;
-  const waist = 7.8;
-  const diagArm = 14.5;
-  const diagWaist = 5.4;
+/** Sprite pixels per unit of spike reach */
+const SPIKE_SPRITE_REACH = 96;
+
+/** One glass thorn pointing up, with its base at the bottom center of the sprite */
+function createSpikeTipSprite(): HTMLCanvasElement {
+  const len = SPIKE_SPRITE_REACH;
+  const halfBase = len * 0.24;
+  const off = document.createElement('canvas');
+  off.width = Math.ceil(halfBase * 2 + 12);
+  off.height = len + 8;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  ctx.translate(off.width / 2, off.height);
+
+  const traceThorn = () => {
+    ctx.beginPath();
+    ctx.moveTo(-halfBase, 0);
+    ctx.quadraticCurveTo(-halfBase * 0.42, -len * 0.45, 0, -len);
+    ctx.quadraticCurveTo(halfBase * 0.42, -len * 0.45, halfBase, 0);
+    ctx.closePath();
+  };
+
+  traceThorn();
+  const body = ctx.createLinearGradient(0, 0, 0, -len);
+  body.addColorStop(0, '#0a63b8');
+  body.addColorStop(0.45, '#1b9ae6');
+  body.addColorStop(0.8, '#8fe6ff');
+  body.addColorStop(1, '#ffffff');
+  ctx.fillStyle = body;
+  ctx.fill();
+
+  // Sunlit left facet
+  ctx.save();
+  ctx.clip();
+  const facet = ctx.createLinearGradient(-halfBase, 0, 0, 0);
+  facet.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+  facet.addColorStop(1, 'rgba(255, 255, 255, 0.2)');
+  ctx.fillStyle = facet;
+  ctx.fillRect(-halfBase, -len, halfBase, len);
+  ctx.restore();
+
+  traceThorn();
+  ctx.strokeStyle = 'rgba(6, 66, 128, 0.85)';
+  ctx.lineWidth = 3.4;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  return off;
+}
+
+/** Glossy core orb; drawn without rotation so its highlight always faces the sun */
+function createSpikeCoreSprite(): HTMLCanvasElement {
+  const r = SPIKE_SPRITE_REACH * 0.45;
+  const size = Math.ceil(r * 2 + 8);
   const off = document.createElement('canvas');
   off.width = size;
   off.height = size;
   const ctx = off.getContext('2d');
   if (!ctx) return off;
+  ctx.translate(size / 2, size / 2);
 
-  ctx.translate(half, half);
-
-  // Subtle ambient starlight halo
-  const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, arm * 1.15);
-  halo.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-  halo.addColorStop(0.32, 'rgba(176, 244, 255, 0.34)');
-  halo.addColorStop(1, 'rgba(176, 244, 255, 0)');
+  const body = ctx.createRadialGradient(0, r * 0.55, r * 0.05, 0, 0, r);
+  body.addColorStop(0, '#7af3ff');
+  body.addColorStop(0.42, '#1fa5ee');
+  body.addColorStop(1, '#0a4fa3');
   ctx.beginPath();
-  ctx.arc(0, 0, arm * 1.15, 0, Math.PI * 2);
-  ctx.fillStyle = halo;
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = body;
   ctx.fill();
+  ctx.strokeStyle = 'rgba(5, 58, 118, 0.9)';
+  ctx.lineWidth = 3.2;
+  ctx.stroke();
 
-  // Soft diagonal secondary 4-point facets
-  ctx.save();
-  ctx.rotate(Math.PI / 4);
-  for (let i = 0; i < 4; i++) {
-    ctx.rotate(Math.PI / 2);
-    ctx.beginPath();
-    ctx.moveTo(0, -diagArm);
-    ctx.lineTo(diagWaist, 0);
-    ctx.lineTo(0, 0);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(0, -diagArm);
-    ctx.lineTo(-diagWaist, 0);
-    ctx.lineTo(0, 0);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(130, 224, 255, 0.52)';
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Primary 4 faceted crystalline glass points (N / E / S / W)
-  for (let i = 0; i < 4; i++) {
-    ctx.save();
-    ctx.rotate((i * Math.PI) / 2);
-
-    // Bright sunlit left facet
-    const leftGrad = ctx.createLinearGradient(-waist, 0, 0, -arm);
-    leftGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-    leftGrad.addColorStop(0.55, 'rgba(232, 252, 255, 0.92)');
-    leftGrad.addColorStop(1, 'rgba(255, 255, 255, 1)');
-    ctx.beginPath();
-    ctx.moveTo(0, -arm);
-    ctx.lineTo(-waist, 0);
-    ctx.lineTo(0, 0);
-    ctx.closePath();
-    ctx.fillStyle = leftGrad;
-    ctx.fill();
-
-    // Cool sky-aqua shaded right facet
-    const rightGrad = ctx.createLinearGradient(0, -arm, waist, 0);
-    rightGrad.addColorStop(0, 'rgba(216, 250, 255, 0.95)');
-    rightGrad.addColorStop(0.5, 'rgba(72, 198, 248, 0.82)');
-    rightGrad.addColorStop(1, 'rgba(22, 152, 224, 0.72)');
-    ctx.beginPath();
-    ctx.moveTo(0, -arm);
-    ctx.lineTo(waist, 0);
-    ctx.lineTo(0, 0);
-    ctx.closePath();
-    ctx.fillStyle = rightGrad;
-    ctx.fill();
-
-    // Crisp glass edge outline
-    ctx.beginPath();
-    ctx.moveTo(-waist, 0);
-    ctx.lineTo(0, -arm);
-    ctx.lineTo(waist, 0);
-    ctx.strokeStyle = 'rgba(12, 114, 178, 0.42)';
-    ctx.lineWidth = 1.1;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-
-    // Sharp specular ridge line down each arm
-    ctx.beginPath();
-    ctx.moveTo(0, -2);
-    ctx.lineTo(0, -arm + 2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
-
-    ctx.restore();
-  }
-
-  // Luminous pearl core
-  const core = ctx.createRadialGradient(0, 0, 0, 0, 0, 8.5);
-  core.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  core.addColorStop(0.45, 'rgba(228, 252, 255, 0.92)');
-  core.addColorStop(1, 'rgba(112, 226, 255, 0)');
+  const gloss = ctx.createLinearGradient(0, -r * 0.88, 0, r * 0.02);
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+  gloss.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
   ctx.beginPath();
-  ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-  ctx.fillStyle = core;
+  ctx.ellipse(0, -r * 0.43, r * 0.7, r * 0.44, 0, 0, Math.PI * 2);
+  ctx.fillStyle = gloss;
   ctx.fill();
-
   return off;
 }
 
@@ -340,7 +311,8 @@ function getSpriteBank(): BubbleSpriteBank {
     baseNormal: createBubbleSprite(null, false),
     baseHovered: createBubbleSprite(null, true),
     spectrum,
-    starSprite: createStarSprite(),
+    spikeTip: createSpikeTipSprite(),
+    spikeCore: createSpikeCoreSprite(),
   };
   return cachedBank;
 }
@@ -809,35 +781,77 @@ function drawSplashWaves(ctx: CanvasRenderingContext2D, waves: SplashWave[]): vo
   }
 }
 
-function drawSkyStars(
+function drawSkySpikes(
   ctx: CanvasRenderingContext2D,
   bank: BubbleSpriteBank,
-  stars: SkyStar[]
+  spikes: SkySpike[],
+  reducedMotion: boolean
 ): void {
-  if (stars.length === 0) return;
+  for (const spike of spikes) {
+    const { reach, tips, flash } = spike;
+    ctx.save();
+    ctx.translate(spike.x, spike.y);
 
-  for (let i = 0; i < stars.length; i++) {
-    const star = stars[i];
-    const scale = star.armRadius / 38;
-    const drawSize = bank.starSprite.width * scale;
-    const drawHalf = drawSize * 0.5;
-
-    if (star.flash > 0.04) {
-      const glowR = star.armRadius * (1.2 + (1 - star.flash) * 0.85);
-      const glow = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, glowR);
-      glow.addColorStop(0, `rgba(255, 255, 255, ${(star.flash * 0.72).toFixed(3)})`);
-      glow.addColorStop(0.5, `rgba(176, 246, 255, ${(star.flash * 0.35).toFixed(3)})`);
-      glow.addColorStop(1, 'rgba(176, 246, 255, 0)');
+    if (flash > 0.04) {
+      const glowR = reach * (1.3 + (1 - flash) * 0.7);
+      const glow = ctx.createRadialGradient(0, 0, reach * 0.3, 0, 0, glowR);
+      glow.addColorStop(0, `rgba(255, 255, 255, ${(flash * 0.85).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(150, 240, 255, 0)');
       ctx.beginPath();
-      ctx.arc(star.x, star.y, glowR, 0, Math.PI * 2);
+      ctx.arc(0, 0, glowR, 0, Math.PI * 2);
       ctx.fillStyle = glow;
       ctx.fill();
     }
 
+    const punch = reducedMotion ? 1 : 1 + flash * 0.14;
+    const scale = (reach / SPIKE_SPRITE_REACH) * punch;
+
     ctx.save();
-    ctx.translate(star.x, star.y);
-    ctx.rotate(star.angle);
-    ctx.drawImage(bank.starSprite, -drawHalf, -drawHalf, drawSize, drawSize);
+    ctx.scale(scale, scale);
+    ctx.rotate(spike.angle + Math.PI / 2);
+    for (let k = 0; k < tips.length; k++) {
+      // Spent tips shrink to a faint stub, then grow back until sharp
+      const grown = tips[k];
+      const length = grown >= 1 ? 1 : 0.5 + grown * 0.36;
+      ctx.globalAlpha = grown >= 1 ? 1 : 0.45 + grown * 0.3;
+      const h = bank.spikeTip.height * length;
+      ctx.drawImage(bank.spikeTip, -bank.spikeTip.width / 2, -h, bank.spikeTip.width, h);
+      ctx.rotate((Math.PI * 2) / tips.length);
+    }
+    ctx.restore();
+
+    const coreSize = bank.spikeCore.width * scale;
+    ctx.drawImage(bank.spikeCore, -coreSize / 2, -coreSize / 2, coreSize, coreSize);
+    ctx.restore();
+  }
+}
+
+function drawFiredTips(
+  ctx: CanvasRenderingContext2D,
+  bank: BubbleSpriteBank,
+  tips: FiredTip[],
+  reach: number
+): void {
+  const scale = reach / SPIKE_SPRITE_REACH;
+  const w = bank.spikeTip.width * scale;
+  const h = bank.spikeTip.height * scale;
+  for (const tip of tips) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, tip.life * 3);
+    ctx.translate(tip.x, tip.y);
+    ctx.rotate(Math.atan2(tip.vy, tip.vx) + Math.PI / 2);
+    const trail = ctx.createLinearGradient(0, 0, 0, 74);
+    trail.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    trail.addColorStop(0.3, 'rgba(70, 190, 250, 0.6)');
+    trail.addColorStop(1, 'rgba(70, 190, 250, 0)');
+    ctx.fillStyle = trail;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.4, 0);
+    ctx.lineTo(w * 0.4, 0);
+    ctx.lineTo(0, 74);
+    ctx.closePath();
+    ctx.fill();
+    ctx.drawImage(bank.spikeTip, -w / 2, -h / 2, w, h);
     ctx.restore();
   }
 }
@@ -1068,10 +1082,9 @@ export function renderBubbleWorld(
     );
   }
 
-  // 5. Floating 4-point glass Sky Stars
-  ctx.save();
-  drawSkyStars(ctx, bank, world.pins);
-  ctx.restore();
+  // 5. Sky Spikes
+  drawSkySpikes(ctx, bank, world.pins, options.reducedMotion);
+  drawFiredTips(ctx, bank, world.firedTips, world.pins[0]?.reach ?? 25);
 
   // 6. Sparkling droplet bursts & glass crack sparks
   ctx.save();

@@ -20,7 +20,9 @@ import {
   getRapidBeams,
   getRapidFireRate,
   getRapidReach,
-  getSkyStarCount,
+  getSpikeCount,
+  getSpikeRegrowSeconds,
+  getSpikeTipCount,
   getTargetBubbleCount,
   getUpgradeConfig,
   getUpgradeCost,
@@ -126,7 +128,7 @@ test('rebalanced economy scales cleanly across calm start, milestone bonuses, an
   assert.equal(getUpgradeConfig('power').maxLevel, 25);
   assert.equal(getUpgradeConfig('rarity').maxLevel, 25);
   assert.equal(getUpgradeConfig('pins').maxLevel, 20);
-  assert.equal(getUpgradeConfig('pins').name, 'Sky Stars');
+  assert.equal(getUpgradeConfig('pins').name, 'Sky Spikes');
 
   // Rebalanced mode unlock pacing
   assert.ok(getUpgradeCost('rapid', 0) >= 150);
@@ -247,7 +249,7 @@ test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay
   assert.ok(bossWorld.shakeIntensity > 0, 'Boss shatter should trigger subtle screen shake');
 });
 
-test('Fresh Catch rewards low manual pops, ignores passive Sky Stars, and empty clicks spawn tap ripples', () => {
+test('Fresh Catch rewards low manual pops, ignores passive Sky Spikes, and empty clicks spawn tap ripples', () => {
   assert.equal(getFreshCatchMultiplier(800, 900, 0, true), 1);
   assert.equal(getFreshCatchMultiplier(800, 900, 10, false), 1);
   const lowMult = getFreshCatchMultiplier(820, 900, 10, true);
@@ -398,7 +400,7 @@ test('Splash wave damages nearby bubbles, stays visible after exhausting hits, a
   assert.equal(world.bubbles.length, 0);
 });
 
-test('enableActivePlay=false prevents Splash, Chain, Rapid, Stars, and Bosses from acting on title screen', () => {
+test('enableActivePlay=false prevents Splash, Chain, Rapid, Spikes, and Bosses from acting on title screen', () => {
   const rng = createSeededRng(31);
   const world = createInitialWorld(
     1440,
@@ -412,13 +414,12 @@ test('enableActivePlay=false prevents Splash, Chain, Rapid, Stars, and Bosses fr
   );
   world.spawnTimer = 99;
   world.bossTimer = 0.01;
-  const star = world.pins[3];
-  star.swayAmp = 0;
-  star.bobAmp = 0;
+  const spike = world.pins[3];
+  world.spikeCharge = 1;
   world.bubbles = [
     makeBubble(1, 500, 450),
     makeBubble(2, 560, 450),
-    makeBubble(3, star.x, star.y + 10, { vy: 80 }),
+    makeBubble(3, spike.x, spike.y + 10, { vy: 80 }),
   ];
 
   popBubbleAt(world, 500, 450, rng);
@@ -513,47 +514,76 @@ test('buyPassiveUpgrade, buyOrUpgradeMode, equipMode, and resetWorldProgress wor
   assert.ok(world.bubbles.every((b) => b.id !== 999), 'old endgame bubbles must be cleared');
 });
 
-test('Floating 4-point Sky Stars clear HUD, pierce rising bubbles, and never trap them', () => {
+function createSpikeWorld(pins: number, power = 0) {
   const rng = createSeededRng(55);
-  assert.equal(getSkyStarCount(0), 0);
-  assert.equal(getSkyStarCount(10), 10);
-  assert.equal(getSkyStarCount(20), 15);
-
   const world = createInitialWorld(
     1440,
     900,
-    { pops: 0, totalPopped: 0, upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 16 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power, rarity: 0, pins } },
     rng
   );
   world.spawnTimer = 99;
-  assert.equal(world.pins.length, 13);
-  assert.ok(
-    world.pins.every((s) => s.baseY >= 120),
-    'floating Sky Stars must sit cleanly below the top HUD'
-  );
-
-  // Direct hit against a star pops cleanly
-  const star = world.pins[4];
-  star.swayAmp = 0;
-  star.bobAmp = 0;
-  world.bubbles = [makeBubble(1, star.x, star.y + star.armRadius + 16, { radius: 28, vy: 80 })];
-  let popped = 0;
-  for (let i = 0; i < 12; i++) {
-    popped += stepWorld(world, 0.03, rng, true).poppedCount;
-  }
-  assert.equal(popped, 1, 'bubble drifting into a 4-point Sky Star should pop cleanly');
-
-  // Spawn 20 bubbles beneath dense star constellation -> ZERO stuck!
   world.bubbles = [];
+  return { world, rng };
+}
+
+test('Every Sky Spikes level adds spikes, tips or faster regrowth, and they sit below the HUD', () => {
+  assert.equal(getSpikeCount(0), 0);
+  assert.equal(getSpikeCount(1), 1);
+  assert.equal(getSpikeCount(20), 6);
+  assert.equal(getSpikeTipCount(20), 8);
+  for (let lv = 1; lv < 20; lv++) {
+    assert.ok(getSpikeRegrowSeconds(lv + 1) < getSpikeRegrowSeconds(lv));
+  }
+  const { world } = createSpikeWorld(20);
+  assert.ok(world.pins.every((s) => s.baseY - s.reach >= 90));
+});
+
+test('A Sky Spike glides under a rising bubble, spends one tip to pop it, then regrows the tip', () => {
+  const { world, rng } = createSpikeWorld(1);
+  const spike = world.pins[0];
+  world.bubbles = [makeBubble(1, spike.x + 150, spike.y + 260, { radius: 28, vy: 60 })];
+  let popped = 0;
+  for (let i = 0; i < 200 && popped === 0; i++) popped += stepWorld(world, 0.03, rng, true).poppedCount;
+  assert.equal(popped, 1);
+  assert.equal(spike.tips.filter((t) => t < 1).length, 1);
+
+  for (let i = 0; i < 140; i++) stepWorld(world, 0.03, rng, true);
+  assert.ok(spike.tips.every((t) => t === 1));
+});
+
+test('Blunt Sky Spikes let bubbles slide past and never trap them', () => {
+  const { world, rng } = createSpikeWorld(16);
+  for (const spike of world.pins) spike.tips.fill(-1000);
   for (let i = 0; i < 20; i++) {
-    world.bubbles.push(
-      makeBubble(100 + i, 120 + i * 62, 340, { radius: 18 + (i % 3) * 6, vy: 85 })
-    );
+    world.bubbles.push(makeBubble(100 + i, 120 + i * 62, 340, { radius: 18 + (i % 3) * 6, vy: 85 }));
   }
-  for (let frame = 0; frame < 180; frame++) {
-    stepWorld(world, 0.03, rng, true);
+  let popped = 0;
+  for (let i = 0; i < 180; i++) popped += stepWorld(world, 0.03, rng, true).poppedCount;
+  assert.equal(popped, 0);
+  assert.equal(world.bubbles.length, 0);
+});
+
+test("The player's pops charge sharp Sky Spikes to fire a tip, and passive pops do not", () => {
+  const { world, rng } = createSpikeWorld(10);
+  for (let i = 0; i < 4; i++) {
+    world.bubbles = [makeBubble(i, 700, 600)];
+    popBubbleAt(world, 700, 600, rng);
   }
-  assert.equal(world.bubbles.length, 0, 'zero bubbles may ever get stuck around Sky Stars');
+  assert.equal(world.spikeCharge, 1);
+
+  const crystal = makeBubble(50, 400, 700, { kind: 'crystal', hp: 40, vy: 0 });
+  world.bubbles = [makeBubble(51, 900, 700, { vy: 0 }), crystal];
+  for (let i = 0; i < 60; i++) stepWorld(world, 0.03, rng, true);
+  assert.ok(crystal.hp < 40, 'the fired tip should seek the crystal first');
+  assert.equal(world.bubbles.length, 2);
+  assert.equal(world.spikeCharge, 0, 'one charge fires exactly one tip');
+
+  const spike = world.pins[0];
+  world.bubbles = [makeBubble(60, spike.x, spike.y + 20, { vy: 20 })];
+  for (let i = 0; i < 20; i++) stepWorld(world, 0.03, rng, true);
+  assert.equal(world.bubbles.length, 0);
+  assert.equal(world.spikeCharge, 0);
 });
 
 test('higher-value spectrum bubbles remain smaller', () => {
@@ -645,7 +675,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
   });
 });
 
-test('resizeWorld clamps bubble positions and re-syncs Sky Stars', () => {
+test('resizeWorld clamps bubble positions and re-syncs Sky Spikes', () => {
   const rng = createSeededRng(23);
   const world = createInitialWorld(
     1440,
@@ -659,7 +689,7 @@ test('resizeWorld clamps bubble positions and re-syncs Sky Stars', () => {
   assert.equal(world.width, 400);
   assert.equal(world.height, 700);
   assert.ok(world.bubbles[0].x <= 400 - 25.5 && world.bubbles[0].x >= 25.5);
-  assert.equal(world.pins.length, 6);
+  assert.equal(world.pins.length, 3);
   assert.ok(world.pins.every((s) => s.baseX > 0 && s.baseX < 400));
 
   world.bubbles = [makeBubble(2, 200, 600)];
@@ -688,7 +718,7 @@ test('Chain, Splash, and Rapid never hit bubbles still below the screen', () => 
   }
 });
 
-test('a crystal surviving a Sky Star plays the deflect sound', () => {
+test('a crystal surviving a Sky Spike plays the deflect sound', () => {
   const rng = createSeededRng(4);
   const world = createInitialWorld(
     800,
@@ -726,7 +756,7 @@ test('adoptSavedProgress takes upgrades from another tab and keeps unsaved pops'
   assert.equal(snap.pops, 983);
   assert.equal(snap.totalPopped, 1005);
   assert.equal(snap.upgrades.value, 1);
-  assert.equal(world.pins.length, 2);
+  assert.equal(world.pins.length, getSpikeCount(2));
 });
 
 test('a damaged save is restored from the backup', () => {

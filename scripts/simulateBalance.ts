@@ -9,7 +9,8 @@ import {
   getFreshCatchMaxBonus,
   getRapidBeams,
   getRapidFireRate,
-  getSkyStarCount,
+  getSpikeCount,
+  getSpikeRegrowSeconds,
   getSplashMaxHits,
   getTargetBubbleCount,
   getUpgradeConfig,
@@ -96,17 +97,16 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
 
     const activePps =
       activeCps > 0.5 ? Math.max(activeCps, rapidRate, splashRate, chainRate) : activeCps;
-    const starCount = getSkyStarCount(levels.pins);
-    const starPps =
-      starCount === 0 ? 0 : (0.28 + starCount * 0.34 + levels.pins * 0.14) * flowSpeed;
+    // Matches full-physics runs: spikes land about 80% of the hits their tips allow
+    const spikePps = (getSpikeCount(levels.pins) / getSpikeRegrowSeconds(levels.pins)) * 0.8;
 
     const effActive = Math.min(spawnCap, activePps);
-    const effStars = Math.min(Math.max(0, spawnCap - effActive), starPps);
+    const effSpikes = Math.min(Math.max(0, spawnCap - effActive), spikePps);
 
     const bv = avgBaseValue(levels.rarity, levels.power);
     const mult = getValueMultiplier(levels.value);
     const freshMult = 1 + getFreshCatchMaxBonus(levels.fresh) * avgDepthRatio;
-    let inc = (effActive * freshMult + effStars) * bv * mult;
+    let inc = (effActive * freshMult + effSpikes) * bv * mult;
 
     if (levels.rarity >= BOSS_UNLOCK_RARITY_LEVEL) {
       const killProb = Math.min(
@@ -151,7 +151,7 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
 
       record('first_upgrade', t, `${pick.id} Lv${levels[pick.id]}`);
       if (pick.id === 'fresh' && levels.fresh === 1) record('fresh_catch_1', t, 'Fresh Catch Lv1');
-      if (pick.id === 'pins' && levels.pins === 1) record('sky_stars_1', t, 'Sky Stars Lv1');
+      if (pick.id === 'pins' && levels.pins === 1) record('sky_spikes_1', t, 'Sky Spikes Lv1');
       if (pick.id === 'rarity' && levels.rarity === CRYSTAL_UNLOCK_RARITY_LEVEL) {
         record('crystals_unlock', t, `Rarity Lv${CRYSTAL_UNLOCK_RARITY_LEVEL}`);
       }
@@ -183,4 +183,4 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
 
 simulate(2.6, 0.8, 'Active Low-Catcher');
 simulate(1.4, 0.45, 'Casual Mid-Sky');
-simulate(0.4, 0.3, 'Semi-Idle Star-Focused');
+simulate(0.4, 0.3, 'Semi-Idle Spike-Focused');

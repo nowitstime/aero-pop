@@ -12,7 +12,8 @@ import {
   getRapidBeams,
   getRapidFireRate,
   getRapidReach,
-  getSkyStarCount,
+  getSpikeCount,
+  getSpikeRegrowSeconds,
   getSplashMaxHits,
   getSplashRadius,
   getTargetBubbleCount,
@@ -174,14 +175,13 @@ function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
     return (
       <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
         <path
-          d="M12 2.8L14.3 9.7L21.2 12L14.3 14.3L12 21.2L9.7 14.3L2.8 12L9.7 9.7L12 2.8Z"
-          fill="#a6ebff"
-          fillOpacity="0.62"
+          d="M12 1.8L13.7 7.4L17.7 6.3L16.6 10.3L22.2 12L16.6 13.7L17.7 17.7L13.7 16.6L12 22.2L10.3 16.6L6.3 17.7L7.4 13.7L1.8 12L7.4 10.3L6.3 6.3L10.3 7.4L12 1.8Z"
+          fill="#6fd3fb"
           stroke="#0a66a8"
-          strokeWidth="1.5"
+          strokeWidth="1.4"
           strokeLinejoin="round"
         />
-        <circle cx="12" cy="12" r="2.1" fill="#ffffff" />
+        <circle cx="12" cy="12" r="2.6" fill="#ffffff" />
       </svg>
     );
   }
@@ -275,13 +275,15 @@ function getPassiveSummary(
       ? `Prism ${level} → ${level + 1} · ${pct}% Crystal Orbs`
       : `Prism ×${level} → ×${level + 1} spectrum value`;
   }
-  const curStars = getSkyStarCount(level);
-  const nxtStars = getSkyStarCount(level + 1);
-  if (isMax) return `${curStars} floating sky stars (Max)`;
-  if (level === 0) return 'Float 4-point glass stars in upper sky';
-  return curStars === nxtStars
-    ? `${curStars} stars · larger reach & sharper tips`
-    : `${curStars} → ${nxtStars} spinning sky stars`;
+  const count = getSpikeCount(level);
+  const nextCount = getSpikeCount(level + 1);
+  const label = `${count} spike${count === 1 ? '' : 's'}`;
+  const regrow = `${getSpikeRegrowSeconds(level).toFixed(1)}s`;
+  if (level === 0) return 'Pops high bubbles · your pops fire its tips';
+  if (isMax) return `${label} · tips regrow in ${regrow} (Max)`;
+  return count === nextCount
+    ? `${label} · tips regrow ${regrow} → ${getSpikeRegrowSeconds(level + 1).toFixed(1)}s`
+    : `${count} → ${nextCount} spikes & faster regrowth`;
 }
 
 export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
