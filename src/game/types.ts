@@ -5,10 +5,11 @@ export type PassiveUpgradeId =
   | 'power'
   | 'rarity'
   | 'pins'
+  | 'spikeBonus'
   | 'streak'
   | 'bounty'
   | 'fever';
-export type EquipModeId = 'tap' | 'rapid' | 'splash' | 'chain';
+export type EquipModeId = 'tap' | 'rapid' | 'chain';
 export type UnlockableModeId = Exclude<EquipModeId, 'tap'>;
 export type AnyUpgradeId = PassiveUpgradeId | UnlockableModeId;
 export type BubbleKind = 'normal' | 'crystal' | 'boss';
@@ -20,6 +21,7 @@ export interface UpgradeLevels {
   power: number;
   rarity: number;
   pins: number;
+  spikeBonus: number;
   streak: number;
   bounty: number;
   fever: number;
@@ -27,7 +29,6 @@ export interface UpgradeLevels {
 
 export interface ModeLevels {
   rapid: number;
-  splash: number;
   chain: number;
 }
 
@@ -113,22 +114,9 @@ export interface SkySpike {
   recoilV: number;
   /** Growth of each tip: 1 = sharp and ready to pierce, below 1 = still regrowing */
   tips: number[];
+  /** Seconds each tip stays gold after the player's own pops; gold tips pay the Spike Bonus */
+  goldTips: number[];
   flash: number;
-}
-
-export interface SplashWave {
-  active: boolean;
-  delay: number;
-  x: number;
-  y: number;
-  radius: number;
-  maxRadius: number;
-  speed: number;
-  damage: number;
-  hitsRemaining: number;
-  hitIds: number[];
-  hue: number;
-  isEcho: boolean;
 }
 
 export interface PendingChainHop {
@@ -209,6 +197,8 @@ export interface FloatingCue {
   isCrystal: boolean;
   isBoss: boolean;
   freshMult: number;
+  /** Paid by a gold spike tip */
+  isSpikeBonus: boolean;
 }
 
 export interface RapidPointerState {
@@ -240,7 +230,7 @@ export type SoundEvent =
   | { type: 'pinDeflect' }
   | { type: 'shellBlock' }
   | { type: 'shellOpen' }
-  | { type: 'mode'; mode: 'rapid' | 'splash' | 'chain' }
+  | { type: 'mode'; mode: 'rapid' | 'chain' }
   | { type: 'tierComplete' }
   | { type: 'feverStart' };
 
@@ -319,9 +309,9 @@ export interface BubbleWorld {
   /** Recent income per second before Streak and Fever, without boss payouts. Sets Boss Bounty. */
   recentIncome: number;
   pins: SkySpike[];
+  /** Seconds until Rapid may turn another tip gold */
+  rapidGoldCooldown: number;
   bubbles: Bubble[];
-  waves: SplashWave[];
-  waveCursor: number;
   chainQueue: PendingChainHop[];
   chainQueueCursor: number;
   arcs: ChainArc[];

@@ -54,6 +54,13 @@ export const PASSIVE_UPGRADE_CONFIGS: Record<PassiveUpgradeId, UpgradeConfig> = 
     growth: 1.74,
     maxLevel: 20,
   },
+  spikeBonus: {
+    id: 'spikeBonus',
+    name: 'Spike Bonus',
+    baseCost: 900,
+    growth: 2,
+    maxLevel: 15,
+  },
   streak: {
     id: 'streak',
     name: 'Pop Streak',
@@ -85,13 +92,6 @@ export const MODE_CONFIGS: Record<UnlockableModeId, UpgradeConfig> = {
     growth: 1.76,
     maxLevel: 20,
   },
-  splash: {
-    id: 'splash',
-    name: 'Splash',
-    baseCost: 680,
-    growth: 1.78,
-    maxLevel: 20,
-  },
   chain: {
     id: 'chain',
     name: 'Chain',
@@ -108,11 +108,22 @@ export const PASSIVE_UPGRADE_ORDER: PassiveUpgradeId[] = [
   'power',
   'rarity',
   'pins',
+  'spikeBonus',
   'streak',
   'bounty',
   'fever',
 ];
-export const EQUIP_MODE_ORDER: EquipModeId[] = ['tap', 'rapid', 'splash', 'chain'];
+export const EQUIP_MODE_ORDER: EquipModeId[] = ['tap', 'rapid', 'chain'];
+
+/** Poppers the player can use, in the order the switch button goes through them */
+export function getUnlockedModes(modes: ModeLevels): EquipModeId[] {
+  return EQUIP_MODE_ORDER.filter((id) => id === 'tap' || modes[id] > 0);
+}
+
+export function getNextMode(modes: ModeLevels, current: EquipModeId): EquipModeId {
+  const unlocked = getUnlockedModes(modes);
+  return unlocked[(unlocked.indexOf(current) + 1) % unlocked.length];
+}
 
 export const CRYSTAL_UNLOCK_RARITY_LEVEL = 3;
 export const BOSS_UNLOCK_RARITY_LEVEL = 5;
@@ -134,7 +145,7 @@ export function formatCompactNumber(value: number): string {
 }
 
 export function getUpgradeConfig(id: AnyUpgradeId): UpgradeConfig {
-  if (id !== 'rapid' && id !== 'splash' && id !== 'chain') {
+  if (id !== 'rapid' && id !== 'chain') {
     return PASSIVE_UPGRADE_CONFIGS[id];
   }
   return MODE_CONFIGS[id];
@@ -411,6 +422,25 @@ export function getSpikeDamage(pinsLevel: number, powerLevel: number): number {
   return Math.max(1, Math.round(getPopDamage(powerLevel) * (0.8 + lv * 0.05)));
 }
 
+/** What a bubble popped by a gold spike tip pays: 2x at Lv 1 -> 12x at Lv 15 */
+export function getSpikeBonusMultiplier(bonusLevel: number): number {
+  const lv = Math.max(0, Math.min(PASSIVE_UPGRADE_CONFIGS.spikeBonus.maxLevel, Math.floor(bonusLevel)));
+  return lv === 0 ? 1 : Number((2 + ((lv - 1) * 10) / 14).toFixed(1));
+}
+
+/** Seconds a tip stays gold, so the bonus needs steady popping */
+export const GOLD_TIP_SECONDS = 1.5;
+
+/**
+ * Most tips per second Rapid can turn gold. Its rapid pops would otherwise keep nearly every
+ * tip gold and stretch its late lead over Chain.
+ */
+export const RAPID_GOLD_TIPS_PER_SECOND = 5;
+
+/** A gold tip also pops the nearest bubbles around its spike, at the same bonus */
+export const GOLD_BURST_RADIUS = 90;
+export const GOLD_BURST_HITS = 2;
+
 /** Reworked Rapid fire rate: calm 1.8/s at Lv 1 -> wild 26/s storm at Lv 20 */
 export function getRapidFireRate(level: number): number {
   const lv = Math.max(0, Math.min(MODE_CONFIGS.rapid.maxLevel, Math.floor(level)));
@@ -432,23 +462,6 @@ export function getRapidBeams(level: number): number {
   return 1;
 }
 
-/** Expanding Splash wave radius: 92px at Lv 1 -> massive 340px screen wave at Lv 20 */
-export function getSplashRadius(level: number): number {
-  const lv = Math.max(1, Math.min(MODE_CONFIGS.splash.maxLevel, Math.floor(level)));
-  return Math.round(92 + (lv - 1) * 13);
-}
-
-/** Max bubbles popped per Splash wave */
-export function getSplashMaxHits(level: number): number {
-  const lv = Math.max(1, Math.min(MODE_CONFIGS.splash.maxLevel, Math.floor(level)));
-  return Math.min(24, 2 + lv + Math.floor(lv / 4));
-}
-
-/** Splash spawns a glowing echo aftershock wave at Lv 8+ */
-export function hasSplashEcho(level: number): boolean {
-  return level >= 8;
-}
-
 /** Prism Chain jump count per branch: 2 hops at Lv 1 -> 18 hops at Lv 20 */
 export function getChainTargets(level: number): number {
   const lv = Math.max(1, Math.min(MODE_CONFIGS.chain.maxLevel, Math.floor(level)));
@@ -465,6 +478,14 @@ export function getChainBranches(level: number): number {
 export function getChainJumpRange(level: number): number {
   const lv = Math.max(1, Math.min(MODE_CONFIGS.chain.maxLevel, Math.floor(level)));
   return Math.round(210 + (lv - 1) * 11);
+}
+
+/** Extra payout per jump, so the tail of a long chain is worth the most */
+export const CHAIN_BONUS_PER_JUMP = 0.02;
+
+/** What the nth bubble a chain jumps to pays, counting jumps across all forks */
+export function getChainJumpMultiplier(jump: number): number {
+  return 1 + Math.max(0, jump) * CHAIN_BONUS_PER_JUMP;
 }
 
 export function getLevelTarget(level: number): number {

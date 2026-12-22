@@ -4,7 +4,6 @@ type ThrottleChannel =
   | 'pop'
   | 'rapid'
   | 'chain'
-  | 'splash'
   | 'glassClink'
   | 'pinDeflect'
   | 'shellBlock'
@@ -19,7 +18,6 @@ const CHANNEL_COOLDOWNS_MS: Record<ThrottleChannel, number> = {
   pop: 38,
   rapid: 45,
   chain: 42,
-  splash: 60,
   glassClink: 45,
   pinDeflect: 110,
   shellBlock: 60,
@@ -387,7 +385,7 @@ export class AeroSoundEngine {
     });
   }
 
-  public playModeEffect(mode: 'rapid' | 'splash' | 'chain'): void {
+  public playModeEffect(mode: 'rapid' | 'chain'): void {
     const ctx = this.getOrCreateContext(false);
     if (!ctx || !this.canPlay(mode)) return;
 
@@ -408,22 +406,6 @@ export class AeroSoundEngine {
       gain.connect(out);
       osc.start(now);
       osc.stop(now + 0.06);
-      return;
-    }
-
-    if (mode === 'splash') {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(340, now);
-      osc.frequency.exponentialRampToValueAtTime(175, now + 0.18);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.09, now + 0.014);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
-      osc.connect(gain);
-      gain.connect(out);
-      osc.start(now);
-      osc.stop(now + 0.21);
       return;
     }
 

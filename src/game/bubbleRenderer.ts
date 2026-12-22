@@ -15,7 +15,6 @@ import {
   type RapidBeam,
   type RapidPointerState,
   type SkySpike,
-  type SplashWave,
 } from './bubbleEngine';
 import { markRepainted, type DrawContext } from './drawContext';
 
@@ -45,6 +44,7 @@ interface BubbleSpriteBank {
   droplets: HTMLCanvasElement;
   shards: HTMLCanvasElement;
   spikeTip: HTMLCanvasElement;
+  goldSpikeTip: HTMLCanvasElement;
   spikeFacets: HTMLCanvasElement;
   spikeCore: HTMLCanvasElement;
   spikeGlow: HTMLCanvasElement;
@@ -247,8 +247,25 @@ function createBubbleSprite(hue: number | null, isHovered: boolean): HTMLCanvasE
 /** Sprite pixels per unit of spike reach */
 const SPIKE_SPRITE_REACH = 96;
 
-/** One faceted glass star point facing up, with its base at the bottom center of the sprite */
-function createSpikeTipSprite(): HTMLCanvasElement {
+interface TipColors {
+  light: string;
+  shade: [string, string, string];
+  outline: string;
+}
+
+const GLASS_TIP: TipColors = {
+  light: '#d8f6ff',
+  shade: ['#1b98e0', '#5cc8f8', '#d4f7ff'],
+  outline: 'rgba(10, 98, 168, 0.8)',
+};
+const GOLD_TIP: TipColors = {
+  light: '#fff0a8',
+  shade: ['#f08a12', '#ffc23d', '#fff3bd'],
+  outline: 'rgba(150, 84, 8, 0.85)',
+};
+
+/** One faceted star point facing up, with its base at the bottom center of the sprite */
+function createSpikeTipSprite(colors: TipColors): HTMLCanvasElement {
   const len = SPIKE_SPRITE_REACH;
   const halfBase = len * 0.23;
   const off = document.createElement('canvas');
@@ -260,12 +277,12 @@ function createSpikeTipSprite(): HTMLCanvasElement {
 
   // Sunlit left facet and cool aqua right facet
   const light = ctx.createLinearGradient(0, 0, 0, -len);
-  light.addColorStop(0, '#d8f6ff');
+  light.addColorStop(0, colors.light);
   light.addColorStop(1, '#ffffff');
   const shade = ctx.createLinearGradient(0, 0, 0, -len);
-  shade.addColorStop(0, '#1b98e0');
-  shade.addColorStop(0.55, '#5cc8f8');
-  shade.addColorStop(1, '#d4f7ff');
+  shade.addColorStop(0, colors.shade[0]);
+  shade.addColorStop(0.55, colors.shade[1]);
+  shade.addColorStop(1, colors.shade[2]);
   for (const side of [-1, 1]) {
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -280,7 +297,7 @@ function createSpikeTipSprite(): HTMLCanvasElement {
   ctx.moveTo(-halfBase, 0);
   ctx.lineTo(0, -len);
   ctx.lineTo(halfBase, 0);
-  ctx.strokeStyle = 'rgba(10, 98, 168, 0.8)';
+  ctx.strokeStyle = colors.outline;
   ctx.lineWidth = 3;
   ctx.lineJoin = 'round';
   ctx.stroke();
@@ -609,7 +626,8 @@ function getSpriteBank(): BubbleSpriteBank {
     glint: createGlintSprite(),
     droplets: createDropletStrip(),
     shards: createShardStrip(),
-    spikeTip: createSpikeTipSprite(),
+    spikeTip: createSpikeTipSprite(GLASS_TIP),
+    goldSpikeTip: createSpikeTipSprite(GOLD_TIP),
     spikeFacets: createSpikeFacetsSprite(),
     spikeCore: createSpikeCoreSprite(),
     spikeGlow: createGlowSprite(0.19, [
@@ -1361,36 +1379,6 @@ function drawGlassyBubble(
   ctx.restore();
 }
 
-function drawSplashWaves(ctx: DrawContext, waves: SplashWave[]): void {
-  for (let i = 0; i < waves.length; i++) {
-    const wave = waves[i];
-    if (!wave.active || wave.delay > 0) continue;
-    const t = Math.min(1, wave.radius / Math.max(1, wave.maxRadius));
-    const alpha = (1 - t * 0.82) * (wave.isEcho ? 0.78 : 0.94);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
-    ctx.fillStyle = `hsla(${wave.hue}, 95%, 86%, ${(alpha * (wave.isEcho ? 0.1 : 0.14)).toFixed(3)})`;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-    ctx.lineWidth = Math.max(1.5, (wave.isEcho ? 3.8 : 5.4) * (1 - t * 0.65));
-    ctx.stroke();
-
-    if (wave.radius > 12) {
-      ctx.beginPath();
-      ctx.arc(wave.x, wave.y, wave.radius * 0.88, 0, Math.PI * 2);
-      ctx.strokeStyle = `hsla(${wave.hue}, 96%, 72%, ${(alpha * 0.74).toFixed(3)})`;
-      ctx.lineWidth = Math.max(1, 2.8 * (1 - t * 0.6));
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-}
-
 function drawSkySpikes(
   ctx: DrawContext,
   bank: BubbleSpriteBank,
@@ -1398,7 +1386,7 @@ function drawSkySpikes(
   reducedMotion: boolean
 ): void {
   for (const spike of spikes) {
-    const { reach, tips, flash } = spike;
+    const { reach, tips, goldTips, flash } = spike;
     ctx.save();
     ctx.translate(spike.x, spike.y);
 
@@ -1420,8 +1408,9 @@ function drawSkySpikes(
       const grown = tips[k];
       const length = grown >= 1 ? 1 : 0.5 + grown * 0.36;
       ctx.globalAlpha = grown >= 1 ? 1 : 0.45 + grown * 0.3;
-      const h = bank.spikeTip.height * length;
-      ctx.drawImage(bank.spikeTip, -bank.spikeTip.width / 2, -h, bank.spikeTip.width, h);
+      const sprite = goldTips[k] > 0 ? bank.goldSpikeTip : bank.spikeTip;
+      const h = sprite.height * length;
+      ctx.drawImage(sprite, -sprite.width / 2, -h, sprite.width, h);
       ctx.rotate((Math.PI * 2) / tips.length);
     }
     ctx.globalAlpha = 1;
@@ -1657,11 +1646,12 @@ function drawCues(
     if (!c.active) continue;
     const t = c.life / c.maxLife;
     const alpha = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
-    const isFresh = !c.isBoss && c.freshMult >= 1.25;
-    const isMinor = !c.isBoss && !c.isCrystal && c.rarity < 0.45;
+    const isGold = c.isBoss || c.isSpikeBonus;
+    const isFresh = !isGold && c.freshMult >= 1.25;
+    const isMinor = !isGold && !c.isCrystal && c.rarity < 0.45;
     const fontSize = c.isBoss ? 34 : c.isCrystal ? 26 : c.rarity >= 0.45 ? 25 : c.rarity > 0 || isFresh ? 21 : 20;
-    const outline = c.isBoss ? 'rgb(122, 70, 4)' : isFresh ? 'rgb(6, 92, 74)' : 'rgb(8, 84, 146)';
-    const fill = c.isBoss
+    const outline = isGold ? 'rgb(122, 70, 4)' : isFresh ? 'rgb(6, 92, 74)' : 'rgb(8, 84, 146)';
+    const fill = isGold
       ? 'rgb(255, 236, 140)'
       : isFresh
         ? 'rgb(214, 255, 226)'
@@ -1793,9 +1783,6 @@ export function renderBubbleWorld(
     ctx.fillStyle = freshGlow;
     ctx.fillRect(0, world.height - glowH, world.width, glowH);
   }
-
-  // 1. Staged expanding Splash Waves & echo rings
-  drawSplashWaves(ctx, world.waves);
 
   // 2. Optical pop rings
   ctx.save();

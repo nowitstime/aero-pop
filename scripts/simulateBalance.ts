@@ -11,12 +11,10 @@ import {
   getRapidFireRate,
   getSpikeCount,
   getSpikeRegrowSeconds,
-  getSplashMaxHits,
   getTargetBubbleCount,
   getUpgradeConfig,
   getUpgradeCost,
   getValueMultiplier,
-  hasSplashEcho,
 } from '../src/game/balance';
 import type { AnyUpgradeId } from '../src/game/types';
 
@@ -28,7 +26,6 @@ const ALL_IDS: AnyUpgradeId[] = [
   'rarity',
   'pins',
   'rapid',
-  'splash',
   'chain',
 ];
 
@@ -55,11 +52,11 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
     power: 0,
     rarity: 0,
     pins: 0,
+    spikeBonus: 0,
     streak: 0,
     bounty: 0,
     fever: 0,
     rapid: 0,
-    splash: 0,
     chain: 0,
   };
   const totalPossible = ALL_IDS.reduce((acc, id) => acc + getUpgradeConfig(id).maxLevel, 0);
@@ -84,14 +81,6 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
       levels.rapid === 0
         ? 0
         : getRapidFireRate(levels.rapid) * getRapidBeams(levels.rapid) * 0.62;
-    const splashRate =
-      levels.splash === 0
-        ? 0
-        : activeCps *
-          (1 +
-            getSplashMaxHits(levels.splash) *
-              (hasSplashEcho(levels.splash) ? 1.35 : 1) *
-              0.45);
     const chainRate =
       levels.chain === 0
         ? 0
@@ -99,7 +88,7 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
           (1 + getChainTargets(levels.chain) * getChainBranches(levels.chain) * 0.42);
 
     const activePps =
-      activeCps > 0.5 ? Math.max(activeCps, rapidRate, splashRate, chainRate) : activeCps;
+      activeCps > 0.5 ? Math.max(activeCps, rapidRate, chainRate) : activeCps;
     // Matches full-physics runs: spikes land about 80% of the hits their tips allow
     const spikePps = (getSpikeCount(levels.pins) / getSpikeRegrowSeconds(levels.pins)) * 0.8;
 
@@ -116,7 +105,7 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
         0.92,
         (activeCps >= 1.0 ? 0.38 : 0.12) +
           levels.power * 0.025 +
-          (Math.max(levels.rapid, levels.splash, levels.chain) >= 5 ? 0.2 : 0)
+          (Math.max(levels.rapid, levels.chain) >= 5 ? 0.2 : 0)
       );
       const bossVal = getBossBaseValue(levels.rarity, levels.power) * mult;
       const bossFresh = 1 + getFreshCatchMaxBonus(levels.fresh) * avgDepthRatio * 0.7;
@@ -162,7 +151,6 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
       if (pick.id === 'rarity' && levels.rarity === BOSS_UNLOCK_RARITY_LEVEL) {
         record('boss_unlock', t, `Rarity Lv${BOSS_UNLOCK_RARITY_LEVEL}`);
       }
-      if (pick.id === 'splash' && levels.splash === 1) record('splash_1', t, 'Splash Lv1');
       if (pick.id === 'chain' && levels.chain === 1) record('chain_1', t, 'Chain Lv1');
 
       const sumLv = ALL_IDS.reduce((acc, id) => acc + levels[id], 0);

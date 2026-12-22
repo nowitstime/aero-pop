@@ -18,28 +18,36 @@ export function sanitizeNonNegInt(value: unknown, max?: number): number {
   return max !== undefined ? Math.min(max, floored) : floored;
 }
 
-function isUnlockableMode(value: unknown): value is 'rapid' | 'splash' | 'chain' {
-  return value === 'rapid' || value === 'splash' || value === 'chain';
+function isUnlockableMode(value: unknown): value is 'rapid' | 'chain' {
+  return value === 'rapid' || value === 'chain';
+}
+
+/** Pops an old save spent on Splash, a popper style that was removed from the game */
+function getSplashRefund(splashLevel: number): number {
+  let refund = 0;
+  for (let lv = 0; lv < splashLevel; lv++) refund += Math.round(680 * Math.pow(1.78, lv));
+  return refund;
 }
 
 function parseSavedPayload(parsed: {
   pops?: unknown;
   totalPopped?: unknown;
   upgrades?: Partial<Record<keyof UpgradeLevels, unknown>>;
-  modes?: Partial<Record<keyof ModeLevels, unknown>>;
+  modes?: Partial<Record<keyof ModeLevels | 'splash', unknown>>;
   equippedMode?: unknown;
 }): SavedGameData {
   const modes: ModeLevels = {
     rapid: sanitizeNonNegInt(parsed.modes?.rapid, MODE_CONFIGS.rapid.maxLevel),
-    splash: sanitizeNonNegInt(parsed.modes?.splash, MODE_CONFIGS.splash.maxLevel),
     chain: sanitizeNonNegInt(parsed.modes?.chain, MODE_CONFIGS.chain.maxLevel),
   };
 
-  const eq = parsed.equippedMode;
+  // Splash players carry on with Chain, the closest style, when they own it
+  const eq = parsed.equippedMode === 'splash' ? 'chain' : parsed.equippedMode;
   const validEq: EquipModeId =
     eq === 'tap' || (isUnlockableMode(eq) && modes[eq] > 0) ? eq : 'tap';
 
-  const pops = sanitizeNonNegInt(parsed.pops);
+  const pops =
+    sanitizeNonNegInt(parsed.pops) + getSplashRefund(sanitizeNonNegInt(parsed.modes?.splash, 20));
   const rawTotal = sanitizeNonNegInt(parsed.totalPopped);
 
   return {
@@ -52,6 +60,10 @@ function parseSavedPayload(parsed: {
       power: sanitizeNonNegInt(parsed.upgrades?.power, PASSIVE_UPGRADE_CONFIGS.power.maxLevel),
       rarity: sanitizeNonNegInt(parsed.upgrades?.rarity, PASSIVE_UPGRADE_CONFIGS.rarity.maxLevel),
       pins: sanitizeNonNegInt(parsed.upgrades?.pins, PASSIVE_UPGRADE_CONFIGS.pins.maxLevel),
+      spikeBonus: sanitizeNonNegInt(
+        parsed.upgrades?.spikeBonus,
+        PASSIVE_UPGRADE_CONFIGS.spikeBonus.maxLevel
+      ),
       streak: sanitizeNonNegInt(parsed.upgrades?.streak, PASSIVE_UPGRADE_CONFIGS.streak.maxLevel),
       bounty: sanitizeNonNegInt(parsed.upgrades?.bounty, PASSIVE_UPGRADE_CONFIGS.bounty.maxLevel),
       fever: sanitizeNonNegInt(parsed.upgrades?.fever, PASSIVE_UPGRADE_CONFIGS.fever.maxLevel),
@@ -138,8 +150,8 @@ export function loadSavedGame(): SavedGameData {
   const fallback: SavedGameData = {
     pops: 0,
     totalPopped: 0,
-    upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 },
-    modes: { rapid: 0, splash: 0, chain: 0 },
+    upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
+    modes: { rapid: 0, chain: 0 },
     equippedMode: 'tap',
   };
 
