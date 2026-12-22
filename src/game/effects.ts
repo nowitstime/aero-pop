@@ -51,6 +51,7 @@ export function createEmptyCue(): FloatingCue {
     isCrystal: false,
     isBoss: false,
     freshMult: 1,
+    isSpikeBonus: false,
   };
 }
 
@@ -129,7 +130,8 @@ export function spawnPopEffects(
   isCrystal: boolean,
   rng: Rng = Math.random,
   isBoss = false,
-  freshMult = 1
+  freshMult = 1,
+  isSpikeBonus = false
 ): void {
   const ring = world.rings[world.ringCursor];
   world.ringCursor = (world.ringCursor + 1) % world.rings.length;
@@ -181,7 +183,7 @@ export function spawnPopEffects(
     p.shard = i % 2 === 0;
   }
 
-  spawnPayoutCue(world, x, y, radius, hue, payout, rarity, isCrystal, isBoss, freshMult);
+  spawnPayoutCue(world, x, y, radius, hue, payout, rarity, isCrystal, isBoss, freshMult, isSpikeBonus);
 }
 
 /** Floating "+pops" text */
@@ -195,7 +197,8 @@ export function spawnPayoutCue(
   rarity: number,
   isCrystal: boolean,
   isBoss: boolean,
-  freshMult = 1
+  freshMult = 1,
+  isSpikeBonus = false
 ): void {
   const cue = world.cues[world.cueCursor];
   world.cueCursor = (world.cueCursor + 1) % world.cues.length;
@@ -214,6 +217,7 @@ export function spawnPayoutCue(
   cue.isCrystal = isCrystal;
   cue.isBoss = isBoss;
   cue.freshMult = freshMult;
+  cue.isSpikeBonus = isSpikeBonus;
 }
 
 export function spawnChainArc(

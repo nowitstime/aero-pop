@@ -5,6 +5,7 @@ export type PassiveUpgradeId =
   | 'power'
   | 'rarity'
   | 'pins'
+  | 'spikeBonus'
   | 'streak'
   | 'bounty'
   | 'fever';
@@ -20,6 +21,7 @@ export interface UpgradeLevels {
   power: number;
   rarity: number;
   pins: number;
+  spikeBonus: number;
   streak: number;
   bounty: number;
   fever: number;
@@ -99,6 +101,8 @@ export interface SkySpike {
   recoilV: number;
   /** Growth of each tip: 1 = sharp and ready to pierce, below 1 = still regrowing */
   tips: number[];
+  /** Seconds each tip stays gold after the player's own pops; gold tips pay the Spike Bonus */
+  goldTips: number[];
   flash: number;
 }
 
@@ -180,6 +184,8 @@ export interface FloatingCue {
   isCrystal: boolean;
   isBoss: boolean;
   freshMult: number;
+  /** Paid by a gold spike tip */
+  isSpikeBonus: boolean;
 }
 
 export interface RapidPointerState {

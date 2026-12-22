@@ -592,6 +592,7 @@ export default function App() {
         else if (key === '8') handleBuyPassive('streak');
         else if (key === '9') handleBuyPassive('bounty');
         else if (key === '0') handleBuyPassive('fever');
+        else if (key === '-') handleBuyPassive('spikeBonus');
         else if (key === '7') {
           const eq = worldRef.current?.equippedMode;
           if (eq && eq !== 'tap') handleUpgradeMode(eq);

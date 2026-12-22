@@ -54,6 +54,13 @@ export const PASSIVE_UPGRADE_CONFIGS: Record<PassiveUpgradeId, UpgradeConfig> = 
     growth: 1.74,
     maxLevel: 20,
   },
+  spikeBonus: {
+    id: 'spikeBonus',
+    name: 'Spike Bonus',
+    baseCost: 900,
+    growth: 2,
+    maxLevel: 15,
+  },
   streak: {
     id: 'streak',
     name: 'Pop Streak',
@@ -101,6 +108,7 @@ export const PASSIVE_UPGRADE_ORDER: PassiveUpgradeId[] = [
   'power',
   'rarity',
   'pins',
+  'spikeBonus',
   'streak',
   'bounty',
   'fever',
@@ -381,6 +389,19 @@ export function getSpikeDamage(pinsLevel: number, powerLevel: number): number {
   const lv = Math.max(0, Math.floor(pinsLevel));
   return Math.max(1, Math.round(getPopDamage(powerLevel) * (0.8 + lv * 0.05)));
 }
+
+/** What a bubble popped by a gold spike tip pays: 2x at Lv 1 -> 12x at Lv 15 */
+export function getSpikeBonusMultiplier(bonusLevel: number): number {
+  const lv = Math.max(0, Math.min(PASSIVE_UPGRADE_CONFIGS.spikeBonus.maxLevel, Math.floor(bonusLevel)));
+  return lv === 0 ? 1 : Number((2 + ((lv - 1) * 10) / 14).toFixed(1));
+}
+
+/** Seconds a tip stays gold, so the bonus needs steady popping */
+export const GOLD_TIP_SECONDS = 1.5;
+
+/** A gold tip also pops the nearest bubbles around its spike, at the same bonus */
+export const GOLD_BURST_RADIUS = 90;
+export const GOLD_BURST_HITS = 2;
 
 /** Reworked Rapid fire rate: calm 1.8/s at Lv 1 -> wild 26/s storm at Lv 20 */
 export function getRapidFireRate(level: number): number {
