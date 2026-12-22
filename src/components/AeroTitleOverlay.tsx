@@ -137,7 +137,8 @@ export const AeroTitleOverlay: React.FC<AeroTitleOverlayProps> = ({
           textShadow: '0 1px 6px rgba(6, 48, 20, 0.65)',
         }}
       >
-        Tap Bubbles to Pop · U&nbsp;Menu · M&nbsp;Mute · P&nbsp;Pause
+        Tap Bubbles to Pop
+        <span className="pointer-coarse:hidden"> · U&nbsp;Menu · M&nbsp;Mute · P&nbsp;Pause</span>
       </p>
 
       {!installed && <InstallButton canPrompt={canInstall} onInstall={onInstall} />}

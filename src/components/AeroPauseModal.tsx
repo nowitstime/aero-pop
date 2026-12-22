@@ -208,7 +208,7 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
                   onCheckForUpdates();
                 }
               }}
-              className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be] ${
+              className={`rounded-full px-4 py-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be] ${
                 updateStatus === 'update-ready'
                   ? 'cursor-pointer bg-emerald-500/90 text-white hover:bg-emerald-500'
                   : updateStatus === 'checking' || updateStatus === 'updating'

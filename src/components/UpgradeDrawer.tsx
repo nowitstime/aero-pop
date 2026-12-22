@@ -431,7 +431,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
         }`}
       >
         {/* Drawer Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/70 px-4 py-3">
+        <div className="flex items-center justify-between gap-2 border-b border-white/70 px-4 py-2">
           <div className="flex items-baseline gap-2 min-w-0">
             <h2 className="font-display text-lg font-bold tracking-tight text-[#053b66] whitespace-nowrap">
               Upgrades
@@ -451,7 +451,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
               e.currentTarget.blur();
               onToggleOpen();
             }}
-            className="aero-btn-glass flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#07548c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8]"
+            className="aero-btn-glass flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#07548c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8]"
           >
             <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" aria-hidden="true">
               <path

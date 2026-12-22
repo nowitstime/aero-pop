@@ -1282,3 +1282,24 @@ test('Equal payouts all stay ordinary, and big numbers are not cut short by smal
   assert.equal(big.length, 1);
   assert.equal(big[0].text, '+500');
 });
+
+test('Sky Spikes stay below the Upgrades button in the top right corner', () => {
+  // Bottom edge of the button on each layout, plus the largest upward bob
+  for (const [width, height, buttonBottom] of [[360, 640, 158], [390, 844, 158], [844, 390, 136]]) {
+    const world = createInitialWorld(width, height, undefined, () => 0.5);
+    world.upgrades.pins = 20;
+    resizeWorld(world, width, height);
+    for (const spike of world.pins) {
+      assert.ok(spike.baseY - spike.reach >= buttonBottom - 5, `${width}x${height} spike at ${spike.baseY}`);
+    }
+  }
+});
+
+test('rotating the screen keeps a Titan on schedule', () => {
+  const world = createInitialWorld(390, 844, undefined, () => 0.5);
+  const titan = createTitanBubble(world, () => 0.5);
+  world.bubbles = [titan];
+  const secondsLeft = titan.y / titan.vy;
+  resizeWorld(world, 844, 390);
+  assert.ok(Math.abs(titan.y / titan.vy - secondsLeft) < 0.01);
+});

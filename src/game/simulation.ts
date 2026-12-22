@@ -139,7 +139,8 @@ export function syncSpikes(world: BubbleWorld): void {
   const count = getSpikeCount(world.upgrades.pins);
   const reach = getSpikeReach(world.upgrades.pins);
   const laneWidth = world.width / Math.max(1, count);
-  const topBand = Math.max(140, world.height * 0.19);
+  // Clear of the Upgrades button, which floats over the top right corner and sits lower on phones
+  const topBand = Math.max(world.width < 640 ? 196 : 165, world.height * 0.19);
   const stagger = Math.max(56, world.height * 0.075);
   const next: SkySpike[] = [];
 
@@ -568,6 +569,8 @@ export function resizeWorld(world: BubbleWorld, width: number, height: number): 
     b.baseX = clampX(b.baseX * scaleX, b.radius, nextW);
     b.x = clampX(b.x * scaleX, b.radius, nextW);
     b.y *= scaleY;
+    // Titans take the same time to cross any screen, so a rotated phone must not slow or rush one
+    if (b.titan) b.vy *= scaleY;
   }
   syncSpikes(world);
 }
