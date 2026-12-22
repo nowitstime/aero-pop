@@ -227,6 +227,19 @@ const TOTAL_REACH = 170;
 const TOTAL_SPAN = 1.3;
 const MAX_BIG_CUES = 3;
 
+/** Older totals slide up out of the way of newer ones */
+export function separateTotals(world: BubbleWorld, dt: number): void {
+  if (cueStyle !== 'total') return;
+  for (const a of world.cues) {
+    if (!a.active || a.into || a.isBoss) continue;
+    for (const b of world.cues) {
+      if (b === a || !b.active || b.into || b.isBoss || a.age < b.age || (a.age === b.age && a.x > b.x)) continue;
+      const overlap = 48 - Math.abs(a.y - b.y);
+      if (overlap > 0 && Math.abs(a.x - b.x) < 165) a.y -= Math.min(overlap, dt * 420);
+    }
+  }
+}
+
 /** Next slot, stepping over totals that are still on screen so sparks never erase them */
 function takeCue(world: BubbleWorld): FloatingCue {
   for (let i = 0; i < world.cues.length; i++) {
@@ -256,7 +269,7 @@ export function spawnPayoutCue(
   let weight = 1;
   if (!isBoss && cueStyle === 'total') {
     let best: FloatingCue | null = null;
-    let bestDist = TOTAL_REACH;
+    let bestDist = Math.max(TOTAL_REACH, Math.min(230, world.width * 0.55));
     for (const c of world.cues) {
       if (!c.active || c.isBoss || c.into || c.sinceHit > 0.45 || c.age > TOTAL_SPAN) continue;
       const dist = Math.hypot(c.x - x, c.y - y0);

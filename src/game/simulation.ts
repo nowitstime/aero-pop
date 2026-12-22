@@ -70,6 +70,7 @@ import {
   MAX_WAVES,
   spawnChainArc,
   spawnCrackSparks,
+  separateTotals,
   spawnPayoutCue,
   spawnPopEffects,
   spawnRapidBeam,
@@ -1294,6 +1295,8 @@ export function stepWorld(
     c.y += c.vy * dt;
     c.vy *= 1 - 1.8 * dt;
   }
+
+  separateTotals(world, dt);
 
   const nextLevel = getWorldLevel(world);
   const leveledUp = nextLevel > prevLevel;
