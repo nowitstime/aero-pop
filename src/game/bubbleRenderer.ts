@@ -422,8 +422,8 @@ function createFrostSprite(): HTMLCanvasElement {
     const size = 0.6 + rand() * 0.8;
     ctx.fillStyle =
       rand() < 0.62
-        ? `rgba(255, 255, 255, ${(0.12 + rand() * 0.26).toFixed(2)})`
-        : `rgba(52, 122, 176, ${(0.05 + rand() * 0.1).toFixed(2)})`;
+        ? `rgba(255, 255, 255, ${(0.06 + rand() * 0.16).toFixed(2)})`
+        : `rgba(52, 122, 176, ${(0.03 + rand() * 0.06).toFixed(2)})`;
     ctx.fillRect(Math.cos(a) * dist, Math.sin(a) * dist, size, size);
   }
 
@@ -452,9 +452,68 @@ function createFrostSprite(): HTMLCanvasElement {
   return off;
 }
 
+/** World pixels per blur-layer pixel: the coarser the layer, the softer the frosted blur */
+const BLUR_CELL = 9;
+let blurLayer: CanvasRenderingContext2D | null = null;
+
+function hasFrost(bubble: Bubble): boolean {
+  return bubble.kind !== 'boss' && (bubble.kind === 'crystal' || bubble.maxHp > 1);
+}
+
 /**
- * Durable orb in frosted glass: a milky, nearly opaque shell with etched grain and ice
- * feathering that hides what is behind it, then clears and fractures as hits land.
+ * Clears the tiny copy of the bubble field that frosted orbs stretch back up as their blur.
+ * Returns null when nothing on screen is frosted, so the copy costs nothing.
+ */
+function beginBlurLayer(world: BubbleWorld): CanvasRenderingContext2D | null {
+  if (!world.bubbles.some(hasFrost)) return null;
+  if (!blurLayer) {
+    blurLayer = document.createElement('canvas').getContext('2d');
+    if (!blurLayer) return null;
+  }
+  const w = Math.ceil(world.width / BLUR_CELL);
+  const h = Math.ceil(world.height / BLUR_CELL);
+  if (blurLayer.canvas.width !== w || blurLayer.canvas.height !== h) {
+    blurLayer.canvas.width = w;
+    blurLayer.canvas.height = h;
+  } else {
+    blurLayer.clearRect(0, 0, w, h);
+  }
+  blurLayer.imageSmoothingQuality = 'high';
+  return blurLayer;
+}
+
+/** Swaps the sharp bubbles behind a frosted orb for their blurred copy */
+function blurBehindOrb(
+  ctx: CanvasRenderingContext2D,
+  blur: CanvasRenderingContext2D,
+  bubble: Bubble,
+  r: number
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000';
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clip();
+  ctx.drawImage(
+    blur.canvas,
+    (bubble.x - r) / BLUR_CELL,
+    (bubble.y - r) / BLUR_CELL,
+    (r * 2) / BLUR_CELL,
+    (r * 2) / BLUR_CELL,
+    -r,
+    -r,
+    r * 2,
+    r * 2
+  );
+  ctx.restore();
+}
+
+/**
+ * Durable orb in frosted glass: a smooth milky veil over the blurred scene behind it, with
+ * ice feathering kept to the rim. The veil clears and fractures as hits land.
  */
 function drawCrystalCoreOverlay(
   ctx: CanvasRenderingContext2D,
@@ -474,10 +533,10 @@ function drawCrystalCoreOverlay(
 
   // Milky tinted body, diffuse light from the upper left and soft shade at the lower right
   const frostGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.4, r * 0.05, 0, 0, r);
-  frostGrad.addColorStop(0, `hsla(${liveHue}, 60%, 98%, ${(0.94 * frostStrength).toFixed(3)})`);
-  frostGrad.addColorStop(0.5, `hsla(${liveHue}, 58%, 90%, ${(0.84 * frostStrength).toFixed(3)})`);
-  frostGrad.addColorStop(0.85, `hsla(${liveHue}, 54%, 72%, ${(0.88 * frostStrength).toFixed(3)})`);
-  frostGrad.addColorStop(1, `hsla(${liveHue}, 54%, 82%, ${(0.94 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(0, `hsla(${liveHue}, 50%, 98%, ${(0.62 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(0.5, `hsla(${liveHue}, 55%, 93%, ${(0.5 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(0.85, `hsla(${liveHue}, 58%, 84%, ${(0.56 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(1, `hsla(${liveHue}, 54%, 90%, ${(0.88 * frostStrength).toFixed(3)})`);
   ctx.fillStyle = frostGrad;
   ctx.fillRect(-r, -r, r * 2, r * 2);
 
@@ -490,7 +549,7 @@ function drawCrystalCoreOverlay(
 
   // Wide, blurred highlight: frosted glass scatters light instead of showing a sharp glint
   const sheen = ctx.createRadialGradient(-r * 0.36, -r * 0.44, 0, -r * 0.36, -r * 0.44, r * 0.62);
-  sheen.addColorStop(0, `rgba(255, 255, 255, ${(0.85 * frostStrength).toFixed(3)})`);
+  sheen.addColorStop(0, `rgba(255, 255, 255, ${(0.6 * frostStrength).toFixed(3)})`);
   sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = sheen;
   ctx.fillRect(-r, -r, r * 2, r * 2);
@@ -771,7 +830,8 @@ function drawGlassyBubble(
   bubble: Bubble,
   time: number,
   isHovered: boolean,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  blur: CanvasRenderingContext2D | null
 ): void {
   const wobble = reducedMotion
     ? 0
@@ -789,14 +849,28 @@ function drawGlassyBubble(
   ctx.translate(bubble.x, bubble.y);
   ctx.scale(1 + wobble + hitSquash, 1 - wobble - hitSquash * 0.72);
 
-  if (bubble.rarity <= 0) {
-    const sprite = isHovered ? bank.baseHovered : bank.baseNormal;
-    ctx.drawImage(sprite, -drawHalf, -drawHalf, drawSize, drawSize);
-  } else {
+  let sprite = isHovered ? bank.baseHovered : bank.baseNormal;
+  if (bubble.rarity > 0) {
     const exactStop = (((liveHue % 360) + 360) % 360 / 360) * SPECTRUM_STOPS;
-    const stopIdx = Math.round(exactStop) % SPECTRUM_STOPS;
-    ctx.drawImage(bank.spectrum[stopIdx], -drawHalf, -drawHalf, drawSize, drawSize);
+    sprite = bank.spectrum[Math.round(exactStop) % SPECTRUM_STOPS];
+  }
 
+  // Frosted orbs blur the bubbles behind them and mute the sharp clear-glass glints
+  const isFrosted = hasFrost(bubble);
+  if (isFrosted) {
+    if (blur) blurBehindOrb(ctx, blur, bubble, r);
+    ctx.globalAlpha = 0.45;
+  }
+  blur?.drawImage(
+    sprite,
+    (bubble.x - drawHalf) / BLUR_CELL,
+    (bubble.y - drawHalf) / BLUR_CELL,
+    drawSize / BLUR_CELL,
+    drawSize / BLUR_CELL
+  );
+
+  ctx.drawImage(sprite, -drawHalf, -drawHalf, drawSize, drawSize);
+  if (bubble.rarity > 0) {
     if (isHovered) {
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -822,9 +896,11 @@ function drawGlassyBubble(
     }
   }
 
+  ctx.globalAlpha = 1;
+
   if (bubble.kind === 'boss') {
     drawBossOverlay(ctx, bubble, r, liveHue, time, reducedMotion);
-  } else if (bubble.kind === 'crystal' || bubble.maxHp > 1) {
+  } else if (isFrosted) {
     drawCrystalCoreOverlay(ctx, bank, bubble, r, liveHue);
   }
 
@@ -1159,6 +1235,7 @@ export function renderBubbleWorld(
   drawRapidBeams(ctx, world.rapidBeams);
 
   // 4. Floating glossy bubbles
+  const blur = beginBlurLayer(world);
   for (let i = 0; i < world.bubbles.length; i++) {
     const bubble = world.bubbles[i];
     drawGlassyBubble(
@@ -1167,7 +1244,8 @@ export function renderBubbleWorld(
       bubble,
       world.time,
       bubble.id === options.hoveredBubbleId,
-      options.reducedMotion
+      options.reducedMotion,
+      blur
     );
   }
 
