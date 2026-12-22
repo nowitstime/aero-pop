@@ -1,16 +1,19 @@
 import React from 'react';
 import { formatCompactNumber } from '../game/bubbleEngine';
+import { InstallButton } from './InstallButton';
 
 interface AeroTitleOverlayProps {
   savedPopped: number;
-  canInstall?: boolean;
+  installed: boolean;
+  canInstall: boolean;
   onStart: () => void;
-  onInstall?: () => void;
+  onInstall: () => void;
 }
 
 export const AeroTitleOverlay: React.FC<AeroTitleOverlayProps> = ({
   savedPopped,
-  canInstall = false,
+  installed,
+  canInstall,
   onStart,
   onInstall,
 }) => {
@@ -110,20 +113,6 @@ export const AeroTitleOverlay: React.FC<AeroTitleOverlayProps> = ({
           {savedPopped > 0 ? 'Continue' : 'Play'}
         </button>
 
-        {canInstall && onInstall && (
-          <button
-            type="button"
-            data-testid="pwa-install-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onInstall();
-            }}
-            className="aero-btn-glass mt-3 cursor-pointer rounded-full px-5 py-2 text-xs font-semibold text-[#064a7d] tracking-wide whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            Install App
-          </button>
-        )}
-
         {savedPopped > 0 && (
           <p
             title={savedPopped.toLocaleString()}
@@ -141,15 +130,17 @@ export const AeroTitleOverlay: React.FC<AeroTitleOverlayProps> = ({
 
       {/* Single flat, borderless control hint along the bottom safe margin */}
       <p
-        className="text-center text-balance text-xs sm:text-sm font-semibold text-white tracking-wide"
+        className="px-12 text-center text-balance text-xs sm:text-sm font-semibold text-white tracking-wide"
         style={{
           WebkitTextStroke: '2.4px rgba(10, 68, 28, 0.82)',
           paintOrder: 'stroke fill',
           textShadow: '0 1px 6px rgba(6, 48, 20, 0.65)',
         }}
       >
-        Tap Bubbles to Pop · U Menu · M Mute · P Pause
+        Tap Bubbles to Pop · U&nbsp;Menu · M&nbsp;Mute · P&nbsp;Pause
       </p>
+
+      {!installed && <InstallButton canPrompt={canInstall} onInstall={onInstall} />}
     </div>
   );
 };
