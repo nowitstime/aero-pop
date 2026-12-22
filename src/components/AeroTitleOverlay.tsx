@@ -148,7 +148,7 @@ export const AeroTitleOverlay: React.FC<AeroTitleOverlayProps> = ({
           textShadow: '0 1px 6px rgba(6, 48, 20, 0.65)',
         }}
       >
-        Click or Drag to Pop · U Menu · M Mute · P Pause
+        Tap Bubbles to Pop · U Menu · M Mute · P Pause
       </p>
     </div>
   );

@@ -6,6 +6,8 @@ export const LEGACY_STORAGE_V2 = 'aero_pop_save_v2';
 export const LEGACY_STORAGE_V3 = 'aero_pop_save_v3';
 export const LEGACY_STORAGE_V4 = 'aero_pop_save_v4';
 export const STORAGE_KEY = 'aero_pop_save_v5';
+export const BACKUP_KEY = 'aero_pop_save_v5_backup';
+export const MUTED_KEY = 'aero_pop_muted';
 
 export function sanitizeNonNegInt(value: unknown, max?: number): number {
   const n = Number(value);
@@ -54,6 +56,44 @@ function parseSavedPayload(parsed: {
   };
 }
 
+/** Parses a raw save, returning null when it is missing or damaged */
+export function parseRawSave(raw: string | null): SavedGameData | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parseSavedPayload(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function readRawSave(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function loadMuted(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(MUTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveMuted(muted: boolean): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage?.setItem(MUTED_KEY, muted ? '1' : '0');
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
 export function loadSavedGame(): SavedGameData {
   const fallback: SavedGameData = {
     pops: 0,
@@ -65,14 +105,11 @@ export function loadSavedGame(): SavedGameData {
 
   try {
     if (typeof window === 'undefined' || !window.localStorage) return fallback;
-    const rawV5 = window.localStorage.getItem(STORAGE_KEY);
-    if (rawV5) {
-      const parsed = JSON.parse(rawV5);
-      if (parsed && typeof parsed === 'object') {
-        return parseSavedPayload(parsed);
-      }
-      return fallback;
-    }
+    // A damaged save falls back to the previous good one, then to older formats
+    const current =
+      parseRawSave(window.localStorage.getItem(STORAGE_KEY)) ??
+      parseRawSave(window.localStorage.getItem(BACKUP_KEY));
+    if (current) return current;
 
     // Smoothly migrate v4/v3/v2 saves (gracefully retiring ricochet/turret)
     const rawOld =
@@ -103,6 +140,10 @@ export function loadSavedGame(): SavedGameData {
 export function saveGame(data: SavedGameData): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
+    const previous = window.localStorage.getItem(STORAGE_KEY);
+    if (previous && parseRawSave(previous)) {
+      window.localStorage.setItem(BACKUP_KEY, previous);
+    }
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {
     // Ignore storage restrictions

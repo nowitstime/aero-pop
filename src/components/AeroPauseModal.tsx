@@ -110,21 +110,21 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
         </h2>
 
         <div className="mt-5 grid grid-cols-3 gap-2.5">
-          <div className="rounded-2xl bg-white/65 border border-white/90 px-3 py-3 text-center">
+          <div className="rounded-2xl bg-white/65 border border-white/90 px-1 py-3 text-center">
             <div className="text-[11px] font-medium text-[#1b6594]">Pops</div>
-            <div className="font-display mt-0.5 text-xl font-bold text-[#053b66] tabular-nums">
+            <div className="font-display mt-0.5 text-lg sm:text-xl font-bold text-[#053b66] tabular-nums">
               {formatCompactNumber(progress.pops)}
             </div>
           </div>
-          <div className="rounded-2xl bg-white/65 border border-white/90 px-3 py-3 text-center">
+          <div className="rounded-2xl bg-white/65 border border-white/90 px-1 py-3 text-center">
             <div className="text-[11px] font-medium text-[#1b6594]">Lifetime</div>
-            <div className="font-display mt-0.5 text-xl font-bold text-[#053b66] tabular-nums">
+            <div className="font-display mt-0.5 text-lg sm:text-xl font-bold text-[#053b66] tabular-nums">
               {formatCompactNumber(progress.totalPopped)}
             </div>
           </div>
-          <div className="rounded-2xl bg-white/65 border border-white/90 px-3 py-3 text-center">
+          <div className="rounded-2xl bg-white/65 border border-white/90 px-1 py-3 text-center">
             <div className="text-[11px] font-medium text-[#1b6594]">Tier</div>
-            <div className="font-display mt-0.5 text-xl font-bold text-[#053b66] tabular-nums">
+            <div className="font-display mt-0.5 text-lg sm:text-xl font-bold text-[#053b66] tabular-nums">
               {progress.level}
             </div>
           </div>

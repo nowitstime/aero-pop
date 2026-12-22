@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  adoptSavedProgress,
   BOSS_UNLOCK_RARITY_LEVEL,
   buyOrUpgradeMode,
   buyPassiveUpgrade,
@@ -32,6 +33,7 @@ import {
   popBubbleAt,
   resetWorldProgress,
   resizeWorld,
+  saveGame,
   setRapidPointer,
   stepWorld,
   STORAGE_KEY,
@@ -306,8 +308,13 @@ test('reworked Rapid sweeps bubbles inside its aura, enforces click cooldown, an
   assert.equal(step.poppedCount, 1);
   assert.equal(world.bubbles.length, 1);
 
-  const spamClick = popBubbleAt(world, 500 - 30, 450, rng);
-  assert.equal(spamClick.hit, false, 'Rapid click must respect fire cooldown');
+  const cooldownBefore = world.rapid.cooldown;
+  assert.ok(cooldownBefore > 0);
+  const nearMiss = popBubbleAt(world, 500 - 30, 450, rng);
+  assert.equal(nearMiss.hit, false, 'Rapid auto-lock must respect fire cooldown');
+  const directTap = popBubbleAt(world, 500 + 35, 450, rng);
+  assert.equal(directTap.popped, true, 'Tapping right on a bubble always pops it');
+  assert.equal(world.rapid.cooldown, cooldownBefore, 'A direct tap leaves the fire timer alone');
 
   world.modes.rapid = 14;
   world.rapid.cooldown = 0;
@@ -654,4 +661,95 @@ test('resizeWorld clamps bubble positions and re-syncs Sky Stars', () => {
   assert.ok(world.bubbles[0].x <= 400 - 25.5 && world.bubbles[0].x >= 25.5);
   assert.equal(world.pins.length, 6);
   assert.ok(world.pins.every((s) => s.baseX > 0 && s.baseX < 400));
+
+  world.bubbles = [makeBubble(2, 200, 600)];
+  resizeWorld(world, 700, 350);
+  assert.equal(world.bubbles[0].y, 300, 'Rotating keeps bubbles at the same relative height');
+});
+
+test('Chain, Splash, and Rapid never hit bubbles still below the screen', () => {
+  for (const mode of ['chain', 'splash', 'rapid'] as const) {
+    const rng = createSeededRng(9);
+    const world = createInitialWorld(
+      400,
+      700,
+      { modes: { rapid: 20, splash: 20, chain: 20 }, equippedMode: mode },
+      rng
+    );
+    world.spawnTimer = 99;
+    world.bubbles = [
+      makeBubble(1, 200, 650, { vy: 0 }),
+      makeBubble(2, 240, 760, { vy: 0 }),
+      makeBubble(3, 250, 600, { vy: 0 }),
+    ];
+    popBubbleAt(world, 200, 650, rng);
+    for (let i = 0; i < 60; i++) stepWorld(world, 1 / 60, rng, true);
+    assert.deepEqual(world.bubbles.map((b) => b.id), [2], mode);
+  }
+});
+
+test('a crystal surviving a Sky Star plays the deflect sound', () => {
+  const rng = createSeededRng(4);
+  const world = createInitialWorld(
+    800,
+    700,
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 1 } },
+    rng
+  );
+  world.bubbles = [makeBubble(1, world.pins[0].x, world.pins[0].y, { hp: 50 })];
+  const step = stepWorld(world, 1 / 60, rng, true);
+  assert.equal(step.pinDeflected, true);
+  assert.deepEqual(step.soundEvents, [{ type: 'pinDeflect' }]);
+});
+
+test('formatCompactNumber never prints 1000K or 1000M', () => {
+  assert.equal(formatCompactNumber(999_499), '999K');
+  assert.equal(formatCompactNumber(999_500), '1M');
+  assert.equal(formatCompactNumber(999_999), '1M');
+  assert.equal(formatCompactNumber(999_499_999), '999M');
+  assert.equal(formatCompactNumber(999_500_000), '1B');
+});
+
+test('adoptSavedProgress takes upgrades from another tab and keeps unsaved pops', () => {
+  const world = createInitialWorld(800, 700, { pops: 1005, totalPopped: 1005 });
+  const snap = adoptSavedProgress(
+    world,
+    {
+      pops: 978,
+      totalPopped: 1000,
+      upgrades: { flow: 0, value: 1, fresh: 0, power: 0, rarity: 0, pins: 2 },
+      modes: { rapid: 0, splash: 0, chain: 0 },
+      equippedMode: 'tap',
+    },
+    5
+  );
+  assert.equal(snap.pops, 983);
+  assert.equal(snap.totalPopped, 1005);
+  assert.equal(snap.upgrades.value, 1);
+  assert.equal(world.pins.length, 2);
+});
+
+test('a damaged save is restored from the backup', () => {
+  const store = new Map<string, string>();
+  const g = globalThis as { window?: unknown };
+  const originalWindow = g.window;
+  g.window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    },
+  };
+  try {
+    const data = loadSavedGame();
+    saveGame({ ...data, pops: 500, totalPopped: 900 });
+    saveGame({ ...data, pops: 510, totalPopped: 910 });
+    store.set(STORAGE_KEY, '{"pops":5');
+    assert.equal(loadSavedGame().totalPopped, 900);
+    // Saving over a damaged save must not replace the good backup with it
+    saveGame({ ...data, pops: 520, totalPopped: 920 });
+    store.set(STORAGE_KEY, 'oops');
+    assert.equal(loadSavedGame().totalPopped, 900);
+  } finally {
+    g.window = originalWindow;
+  }
 });

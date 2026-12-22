@@ -76,14 +76,14 @@ export class AeroSoundEngine {
       }
     }
 
-    if (this.ctx.state === 'suspended') {
+    // iOS Safari also uses a non-standard 'interrupted' state after calls and app switches
+    if (this.ctx.state !== 'running') {
       if (fromUserGesture) {
         void this.ctx.resume().catch(() => {});
       }
       return null;
     }
 
-    if (this.ctx.state !== 'running') return null;
     return this.ctx;
   }
 

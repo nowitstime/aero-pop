@@ -5,6 +5,7 @@ import { AeroPauseModal } from './components/AeroPauseModal';
 import { AeroTitleOverlay } from './components/AeroTitleOverlay';
 import { UpgradeDrawer } from './components/UpgradeDrawer';
 import {
+  adoptSavedProgress,
   buyOrUpgradeMode,
   buyPassiveUpgrade,
   computeProgressState,
@@ -12,11 +13,16 @@ import {
   equipMode,
   findTopmostBubbleIndexAt,
   getWorldSnapshot,
+  loadMuted,
   loadSavedGame,
+  parseRawSave,
   popBubbleAt,
+  readRawSave,
   resetWorldProgress,
   resizeWorld,
   saveGame,
+  saveMuted,
+  STORAGE_KEY,
   setRapidPointer,
   stepWorld,
   type BubbleWorld,
@@ -75,7 +81,7 @@ export default function App() {
     height: typeof window !== 'undefined' ? Math.max(320, window.innerHeight) : 900,
   }));
   const [pulseKey, setPulseKey] = useState(0);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(loadMuted);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isHoveringBubble, setIsHoveringBubble] = useState(false);
   const [bgFailed, setBgFailed] = useState(false);
@@ -97,7 +103,15 @@ export default function App() {
   const hoveredIdRef = useRef<number | null>(null);
   const pointerPosRef = useRef<{ x: number; y: number } | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const saveDirtyRef = useRef(false);
+  /** Pops were earned that the HUD has not shown yet */
+  const progressDirtyRef = useRef(false);
+  /** Last save this tab read or wrote, used to notice saves made by other tabs */
+  const [initialRawSave] = useState(readRawSave);
+  const knownRawSaveRef = useRef<string | null>(initialRawSave);
+  const savedTotalRef = useRef(initialSave.totalPopped);
   const lastSaveTimeRef = useRef(0);
   const lastProgressSyncRef = useRef(0);
   const restartLoopRef = useRef<(() => void) | null>(null);
@@ -106,6 +120,7 @@ export default function App() {
 
   useEffect(() => {
     const engine = new AeroSoundEngine();
+    engine.setMuted(mutedRef.current);
     soundRef.current = engine;
     return () => {
       engine.dispose();
@@ -133,8 +148,24 @@ export default function App() {
     }
   }, [gameState]);
 
+  // Take on progress saved by another tab so this one never overwrites it with older data
+  const syncFromOtherTabs = useCallback((world: BubbleWorld | null = worldRef.current) => {
+    if (!world) return;
+    const raw = readRawSave();
+    if (raw === knownRawSaveRef.current) return;
+    knownRawSaveRef.current = raw;
+    const saved = parseRawSave(raw);
+    if (!saved) return;
+    const unsavedEarned = Math.max(0, world.totalPopped - savedTotalRef.current);
+    const nextProgress = adoptSavedProgress(world, saved, unsavedEarned);
+    savedTotalRef.current = saved.totalPopped;
+    if (unsavedEarned > 0) saveDirtyRef.current = true;
+    setProgress(nextProgress);
+  }, []);
+
   const flushSave = useCallback((world: BubbleWorld | null = worldRef.current) => {
     if (!world) return;
+    syncFromOtherTabs(world);
     saveDirtyRef.current = false;
     lastSaveTimeRef.current = performance.now();
     saveGame({
@@ -144,7 +175,28 @@ export default function App() {
       modes: world.modes,
       equippedMode: world.equippedMode,
     });
-  }, []);
+    knownRawSaveRef.current = readRawSave();
+    savedTotalRef.current = world.totalPopped;
+  }, [syncFromOtherTabs]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY) syncFromOtherTabs();
+    };
+    const onReturn = () => {
+      if (!document.hidden) syncFromOtherTabs();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', onReturn);
+    window.addEventListener('pageshow', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', onReturn);
+      window.removeEventListener('pageshow', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [syncFromOtherTabs]);
 
   const handleInstallApp = useCallback(() => {
     soundRef.current?.unlock();
@@ -217,15 +269,15 @@ export default function App() {
   }, [flushSave, releaseRapid]);
 
   const handleToggleMute = useCallback(() => {
-    setMuted((prev) => {
-      const next = !prev;
-      soundRef.current?.setMuted(next);
-      if (!next) {
-        soundRef.current?.unlock();
-        soundRef.current?.playUiClick();
-      }
-      return next;
-    });
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    setMuted(next);
+    saveMuted(next);
+    soundRef.current?.setMuted(next);
+    if (!next) {
+      soundRef.current?.unlock();
+      soundRef.current?.playUiClick();
+    }
   }, []);
 
   const handleToggleDrawer = useCallback(() => {
@@ -244,6 +296,7 @@ export default function App() {
     (id: PassiveUpgradeId) => {
       const world = worldRef.current;
       if (!world || gameStateRef.current !== 'playing') return;
+      syncFromOtherTabs(world);
       const result = buyPassiveUpgrade(world, id);
       if (!result.purchased) return;
 
@@ -252,13 +305,14 @@ export default function App() {
       setProgress(result.progress);
       soundRef.current?.playUpgradePurchase();
     },
-    [flushSave]
+    [flushSave, syncFromOtherTabs]
   );
 
   const handleSelectOrUnlockMode = useCallback(
     (id: EquipModeId) => {
       const world = worldRef.current;
       if (!world || gameStateRef.current !== 'playing') return;
+      syncFromOtherTabs(world);
 
       if (id === 'tap' || world.modes[id] > 0) {
         if (world.equippedMode === id) return;
@@ -279,13 +333,14 @@ export default function App() {
       setProgress(result.progress);
       soundRef.current?.playUpgradePurchase();
     },
-    [flushSave, releaseRapid]
+    [flushSave, releaseRapid, syncFromOtherTabs]
   );
 
   const handleUpgradeMode = useCallback(
     (id: UnlockableModeId) => {
       const world = worldRef.current;
       if (!world || gameStateRef.current !== 'playing') return;
+      syncFromOtherTabs(world);
       const result = buyOrUpgradeMode(world, id);
       if (!result.purchased) return;
 
@@ -294,7 +349,7 @@ export default function App() {
       setProgress(result.progress);
       soundRef.current?.playUpgradePurchase();
     },
-    [flushSave]
+    [flushSave, syncFromOtherTabs]
   );
 
   const handleReset = useCallback(() => {
@@ -306,6 +361,7 @@ export default function App() {
     setDrawerOpen(false);
     const world = worldRef.current;
     if (world) {
+      syncFromOtherTabs(world);
       const nextProgress = resetWorldProgress(world);
       flushSave(world);
       lastProgressSyncRef.current = performance.now();
@@ -314,7 +370,7 @@ export default function App() {
     }
     setGameState('playing');
     backNavRef.current?.popTo('playing');
-  }, [flushSave, releaseRapid]);
+  }, [flushSave, releaseRapid, syncFromOtherTabs]);
 
   const handleReturnToTitle = useCallback(() => {
     soundRef.current?.unlock();
@@ -371,6 +427,8 @@ export default function App() {
       soundRef.current?.unlock();
 
       if (gameStateRef.current === 'title' && (key === 'Enter' || key === ' ')) {
+        // Let a focused button (Install App, Play) handle its own key press
+        if (e.target instanceof Element && e.target.closest('button')) return;
         e.preventDefault();
         handleStart();
         return;
@@ -546,6 +604,10 @@ export default function App() {
       lastTimestamp = now;
 
       if (gameStateRef.current === 'paused') {
+        if (progressDirtyRef.current) {
+          progressDirtyRef.current = false;
+          setProgress(getWorldSnapshot(world));
+        }
         renderBubbleWorld(ctx, world, {
           hoveredBubbleId: null,
           pointerPos: null,
@@ -568,14 +630,19 @@ export default function App() {
 
       if (stepRes.poppedCount > 0) {
         saveDirtyRef.current = true;
-        if (stepRes.leveledUp || stepRes.bossShattered) {
-          setPulseKey((k) => k + 1);
-          lastProgressSyncRef.current = now;
-          setProgress(stepRes.progress);
-        } else if (now - lastProgressSyncRef.current >= PROGRESS_SYNC_INTERVAL_MS) {
-          lastProgressSyncRef.current = now;
-          setProgress(stepRes.progress);
-        }
+        progressDirtyRef.current = true;
+      }
+      const celebrate = stepRes.leveledUp || stepRes.bossShattered;
+      if (celebrate) setPulseKey((k) => k + 1);
+      // Throttled, but a skipped update stays pending until a later frame shows it
+      if (
+        celebrate ||
+        (progressDirtyRef.current &&
+          now - lastProgressSyncRef.current >= PROGRESS_SYNC_INTERVAL_MS)
+      ) {
+        progressDirtyRef.current = false;
+        lastProgressSyncRef.current = now;
+        setProgress(stepRes.progress);
       }
 
       if (saveDirtyRef.current && now - lastSaveTimeRef.current >= SAVE_FLUSH_INTERVAL_MS) {
