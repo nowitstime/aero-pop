@@ -7,6 +7,7 @@ import {
   buyPassiveUpgrade,
   computeProgressState,
   createBossBubble,
+  createTitanBubble,
   createBubble,
   createInitialWorld,
   CRYSTAL_UNLOCK_RARITY_LEVEL,
@@ -28,6 +29,7 @@ import {
   getValueMultiplier,
   hasSplashEcho,
   isBossUnlocked,
+  isTitanUnlocked,
   LEGACY_STORAGE_V1,
   LEGACY_STORAGE_V4,
   loadSavedGame,
@@ -874,4 +876,71 @@ test('Saves from before the new upgrades load with them at level 0', () => {
   assert.equal(save?.upgrades.streak, 0);
   assert.equal(save?.upgrades.fever, 0);
   assert.equal(save?.upgrades.bounty, 0);
+});
+
+function createTitanWorld(rapid: number) {
+  const rng = createSeededRng(77);
+  const world = createInitialWorld(
+    390,
+    844,
+    {
+      upgrades: { flow: 0, value: 0, fresh: 0, power: 10, rarity: 10, pins: 0, streak: 0, bounty: 0, fever: 0 },
+      modes: { rapid, splash: 0, chain: 5 },
+    },
+    rng
+  );
+  world.bubbles = [];
+  world.spawnTimer = 9999;
+  world.bossTimer = 9999;
+  return { world, rng };
+}
+
+test('Titans need Rapid and Rarity Lv 8, and arrive alongside the regular boss', () => {
+  assert.equal(isTitanUnlocked(7, 5), false);
+  assert.equal(isTitanUnlocked(8, 0), false);
+  assert.equal(isTitanUnlocked(8, 1), true);
+
+  const locked = createTitanWorld(0);
+  locked.world.titanTimer = 0.01;
+  stepWorld(locked.world, 0.04, locked.rng, true);
+  assert.equal(locked.world.bubbles.length, 0);
+
+  const { world, rng } = createTitanWorld(3);
+  world.bubbles.push(createBossBubble(world, rng));
+  world.titanTimer = 0.01;
+  assert.equal(stepWorld(world, 0.04, rng, true).bossSpawned, true);
+  const mini = world.bubbles.find((b) => b.kind === 'boss' && !b.titan)!;
+  const titan = world.bubbles.find((b) => b.titan)!;
+  assert.equal(titan.kind, 'boss');
+  assert.ok(titan.vy < mini.vy * 0.7, 'Titan should be much slower');
+  assert.ok(titan.maxHp > mini.maxHp * 8, 'Titan should be much tougher');
+});
+
+test('Holding Rapid shatters a Titan before it escapes and pays seconds of income', () => {
+  const { world, rng } = createTitanWorld(4);
+  world.recentIncome = 1e6;
+  const titan = createTitanBubble(world, rng);
+  world.bubbles.push(titan);
+  equipMode(world, 'rapid');
+  let earned = 0;
+  for (let t = 0; t < 70 && titan.hp > 0; t += 0.05) {
+    setRapidPointer(world, true, titan.x, titan.y);
+    earned += stepWorld(world, 0.05, rng, true).valueEarned;
+  }
+  assert.ok(titan.hp <= 0, 'Titan should shatter');
+  assert.ok(earned >= 25e6, 'payout should use income from when the Titan arrived');
+});
+
+test('Rapid stays locked on a boss in reach when a bubble is closer to the finger', () => {
+  const { world, rng } = createTitanWorld(1);
+  const titan = createTitanBubble(world, rng);
+  titan.x = titan.baseX = 200;
+  titan.y = 400;
+  const near = makeBubble(500, 225, 400);
+  world.bubbles.push(titan, near);
+  equipMode(world, 'rapid');
+  setRapidPointer(world, true, 225, 400);
+  stepWorld(world, 0.02, rng, true);
+  assert.ok(titan.hp < titan.maxHp);
+  assert.ok(world.bubbles.includes(near));
 });

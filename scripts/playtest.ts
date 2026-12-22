@@ -4,6 +4,7 @@
  *   npm run playtest                     full run-throughs for every player and screen
  *   npm run playtest -- marginal         what one more purchase is worth, per upgrade, by stage
  *   npm run playtest -- modes            income of each popper style, by stage
+ *   npm run playtest -- titan            Titan kills and income for each way of handling them
  *
  * Unlike simulateBalance.ts, which estimates income from formulas, this measures what
  * stepWorld / popBubbleAt really pay out, so missed taps, escapes and supply limits count.
@@ -93,6 +94,12 @@ export function buy(world: BubbleWorld, id: AnyUpgradeId): boolean {
     : buyPassiveUpgrade(world, id as keyof typeof world.upgrades).purchased;
 }
 
+/**
+ * ignore: never aims at a Titan. fight: goes for it with the style in use.
+ * swap: switches to Rapid for the fight, then back.
+ */
+export type TitanPlan = 'ignore' | 'fight' | 'swap';
+
 export interface Tally {
   earned: number;
   popped: number;
@@ -103,6 +110,8 @@ export interface Tally {
   crystals: number;
   bossesSeen: number;
   bossesKilled: number;
+  titansSeen: number;
+  titansKilled: number;
 }
 
 /** One scripted pair of hands playing one world. */
@@ -113,13 +122,19 @@ export class Hands {
   private targetId = -1;
   readonly tally: Tally = {
     earned: 0, popped: 0, taps: 0, misses: 0, starvedSec: 0, crystals: 0, bossesSeen: 0, bossesKilled: 0,
+    titansSeen: 0, titansKilled: 0,
   };
+
+  private titan: Bubble | undefined;
+  private readonly usualMode: EquipModeId;
 
   constructor(
     readonly world: BubbleWorld,
     readonly player: Player,
-    readonly rng: Rng
+    readonly rng: Rng,
+    readonly titanPlan?: TitanPlan
   ) {
+    this.usualMode = world.equippedMode;
     this.x = world.width / 2;
     this.y = world.height / 2;
   }
@@ -149,12 +164,15 @@ export class Hands {
   }
 
   private chooseTarget(): Bubble | undefined {
+    // Without a set plan, players take on Titans only while Rapid is in hand
+    const fights = this.titanPlan ? this.titanPlan !== 'ignore' : this.world.equippedMode === 'rapid';
+    if (fights && this.titan && this.onScreen(this.titan)) return this.titan;
     const current = this.world.bubbles.find((b) => b.id === this.targetId);
     if (current && current.maxHp > 1 && this.onScreen(current)) return current;
     let best: Bubble | undefined;
     let bestScore = -1;
     for (const b of this.world.bubbles) {
-      if (!this.onScreen(b)) continue;
+      if (!this.onScreen(b) || b.titan) continue;
       const s = this.score(b);
       if (s > bestScore) {
         bestScore = s;
@@ -168,6 +186,14 @@ export class Hands {
   step(): void {
     const { world, player, rng, tally } = this;
     this.cooldown -= DT;
+
+    const titan = world.bubbles.find((b) => b.titan);
+    if (titan && titan !== this.titan) tally.titansSeen += 1;
+    if (this.titan && !titan && this.titan.hp <= 0) tally.titansKilled += 1;
+    this.titan = titan;
+    if (this.titanPlan === 'swap') {
+      equipMode(world, titan && this.onScreen(titan) ? 'rapid' : this.usualMode);
+    }
 
     if (this.cooldown <= 0) this.tap();
     // With Rapid the finger stays down where it last tapped, so it auto-fires between taps.
@@ -241,6 +267,7 @@ export interface RunResult {
 
 const emptyTally = (): Tally => ({
   earned: 0, popped: 0, taps: 0, misses: 0, starvedSec: 0, crystals: 0, bossesSeen: 0, bossesKilled: 0,
+  titansSeen: 0, titansKilled: 0,
 });
 
 export function playThrough(
@@ -343,12 +370,13 @@ export function measure(
   player: Player,
   screen: ScreenId,
   seconds: number,
-  seed: number
+  seed: number,
+  titanPlan?: TitanPlan
 ): Tally {
   const rng = makeRng(seed);
   const world = createInitialWorld(SCREENS[screen].width, SCREENS[screen].height, save, rng);
   equipMode(world, save.equippedMode);
-  const hands = new Hands(world, player, rng);
+  const hands = new Hands(world, player, rng, titanPlan);
   for (let i = 0; i < 20 / DT; i++) hands.step();
   const start = { ...hands.tally };
   for (let i = 0; i < seconds / DT; i++) hands.step();
@@ -412,6 +440,30 @@ function reportModes(): void {
   }
 }
 
+function reportTitan(): void {
+  const plans: Array<[string, EquipModeId, TitanPlan]> = [
+    ['chain, ignoring it', 'chain', 'ignore'],
+    ['chain, tapping it', 'chain', 'fight'],
+    ['splash, tapping it', 'splash', 'fight'],
+    ['chain, Rapid for it', 'chain', 'swap'],
+    ['Rapid throughout', 'rapid', 'fight'],
+  ];
+  for (const screen of Object.keys(SCREENS) as ScreenId[]) {
+    for (const player of [PLAYERS.relaxed, PLAYERS.casual, PLAYERS.active]) {
+      console.log(`\n=== Titans: ${player.name} on ${screen}, income/s and Titans shattered ===`);
+      for (const budget of STAGE_BUDGETS.filter((b) => b >= 50_000)) {
+        const cells = plans.map(([label, mode, plan]) => {
+          const t = [1, 2, 3].map((s) => measure(saveAtBudget(budget, mode), player, screen, 900, s, plan));
+          const seen = mean(t.map((x) => x.titansSeen)) * 900;
+          const killed = mean(t.map((x) => x.titansKilled)) * 900;
+          return `${label} ${mean(t.map((x) => x.earned)).toFixed(0)} (${killed.toFixed(1)}/${seen.toFixed(1)})`;
+        });
+        console.log(`  spent ${budget.toLocaleString()}: ${cells.join(' | ')}`);
+      }
+    }
+  }
+}
+
 function reportMarginal(): void {
   const screen: ScreenId = 'phone';
   const player = PLAYERS.active;
@@ -446,5 +498,6 @@ if (process.argv[1]?.endsWith('playtest.ts')) {
   const what = process.argv[2] ?? 'runs';
   if (what === 'modes') reportModes();
   else if (what === 'marginal') reportMarginal();
+  else if (what === 'titan') reportTitan();
   else reportRuns(process.argv[3] === 'focused' ? 'focused' : 'cheapest', 5);
 }

@@ -73,6 +73,11 @@ export interface Bubble {
   colorPhase: number;
   age: number;
   scaleIn: number;
+  /** Set on Titans: much slower, much tougher bosses meant for Rapid fire */
+  titan?: {
+    /** Player's recent income when it appeared, so a long fight never shrinks its payout */
+    arrivalIncome: number;
+  };
 }
 
 export interface SkySpike {
@@ -279,6 +284,7 @@ export interface BubbleWorld {
   time: number;
   spawnTimer: number;
   bossTimer: number;
+  titanTimer: number;
   hitStopTimer: number;
   shakeIntensity: number;
   pops: number;

@@ -858,21 +858,24 @@ function drawBossOverlay(
 
 const BOSS_NAMES = ['Aurelia', 'Solara', 'Halcyon', 'Prisma', 'Zephyra', 'Lumina'];
 
+const TITAN_NAMES = ['Dreadmaw', 'Malgrath', 'Vexoth', 'Nocthar', 'Ruinor', 'Skarn'];
+
 /** Small name tag floating above the boss, drawn after all bubbles so nothing covers it */
 function drawBossName(ctx: CanvasRenderingContext2D, bubble: Bubble, worldWidth: number): void {
-  const name = BOSS_NAMES[bubble.id % BOSS_NAMES.length];
+  const names = bubble.titan ? TITAN_NAMES : BOSS_NAMES;
+  const name = names[bubble.id % names.length];
   ctx.save();
-  ctx.font = '700 15px "Outfit", "Segoe UI", sans-serif';
+  ctx.font = `700 ${bubble.titan ? 12 : 15}px "Outfit", "Segoe UI", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const halfW = ctx.measureText(name).width * 0.5 + 8;
   const x = Math.max(halfW, Math.min(worldWidth - halfW, bubble.x));
   const y = bubble.y - bubble.radius * 1.42 - 12;
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = 'rgba(92, 54, 4, 0.82)';
+  ctx.lineWidth = bubble.titan ? 5 : 4;
+  ctx.strokeStyle = bubble.titan ? 'rgba(196, 12, 24, 0.95)' : 'rgba(92, 54, 4, 0.82)';
   ctx.strokeText(name, x, y);
-  ctx.fillStyle = '#fff3b8';
+  ctx.fillStyle = bubble.titan ? '#ffffff' : '#fff3b8';
   ctx.fillText(name, x, y);
   ctx.restore();
 }

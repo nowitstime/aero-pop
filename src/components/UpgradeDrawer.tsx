@@ -255,7 +255,7 @@ function getModeSubtitle(id: EquipModeId, level: number): string {
     const lv = Math.max(1, level);
     const beams = getRapidBeams(lv);
     return level === 0
-      ? 'Hold & drag sweeping auto-lock aura'
+      ? 'Hold to auto-fire · wears down slow bosses'
       : `Hold & drag · ${getRapidFireRate(lv)}/s · ${getRapidReach(lv)}px${beams > 1 ? ` · ${beams} beams` : ''}`;
   }
   if (id === 'splash') {
