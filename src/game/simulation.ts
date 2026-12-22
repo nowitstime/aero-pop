@@ -309,7 +309,6 @@ export function createBubble(
     radius,
     vx: 0,
     vy,
-    pinGlances: 0,
     pinImmuneTimer: 0,
     swayAmp: isCrystal ? 7 + rng() * 9 : 10 + rng() * 20,
     swaySpeed: 0.48 + rng() * 0.62,
@@ -357,7 +356,6 @@ export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bu
     radius,
     vx: 0,
     vy,
-    pinGlances: 0,
     pinImmuneTimer: 0,
     swayAmp: 16 + rng() * 8,
     swaySpeed: 0.6 + rng() * 0.25,
@@ -528,6 +526,23 @@ export function adoptSavedProgress(
   world.modes = { ...saved.modes };
   if (world.equippedMode !== 'tap' && world.modes[world.equippedMode] <= 0) {
     world.equippedMode = 'tap';
+  }
+  if (saved.upgrades.fever <= 0) {
+    world.feverLeft = 0;
+    world.feverMeter = 0;
+  } else {
+    world.feverLeft = Math.min(world.feverLeft, getFeverSeconds(saved.upgrades.fever));
+  }
+  if (saved.upgrades.streak <= 0) {
+    world.streakHits = 0;
+    world.streakIdle = 0;
+  }
+  if (saved.totalPopped === 0 && saved.pops === 0) {
+    world.recentIncome = 0;
+    world.streakHits = 0;
+    world.streakIdle = 0;
+    world.feverMeter = 0;
+    world.feverLeft = 0;
   }
   syncSpikes(world);
   return getWorldSnapshot(world);

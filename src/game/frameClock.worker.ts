@@ -36,13 +36,17 @@ function onRefresh(now: number): void {
   scheduled = false;
   refreshes += 1;
   const bitmap = queue.shift();
-  if (bitmap && canvas && output) {
-    if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
+  if (bitmap) {
+    if (canvas && output) {
+      if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+      }
+      output.transferFromImageBitmap(bitmap);
+      shown += 1;
+    } else {
+      bitmap.close();
     }
-    output.transferFromImageBitmap(bitmap);
-    shown += 1;
   }
   if (running && pendingTicks < MAX_PENDING_TICKS) {
     pendingTicks += 1;

@@ -301,7 +301,7 @@ export function getTitanHp(powerLevel: number, rarityLevel: number): number {
   return getPopDamage(powerLevel) * getTitanHits(rarityLevel);
 }
 
-/** A Titan pays at least this many seconds of recent income: 25 with no Boss Bounty -> 55 at Lv 20 */
+/** A Titan pays at least this many seconds of recent income: 25 with no Boss Bounty -> 47.5 at Lv 15 */
 export function getTitanPayoutSeconds(bountyLevel: number): number {
   return 25 + getBossBountySeconds(bountyLevel) * 1.5;
 }

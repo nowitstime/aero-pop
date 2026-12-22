@@ -48,8 +48,6 @@ export interface Bubble {
   radius: number;
   vx: number;
   vy: number;
-  /** Number of times this bubble glanced off a spike (max 2 before guaranteed pass-through) */
-  pinGlances: number;
   /** Brief grace timer preventing repeated hits or stalling near spikes */
   pinImmuneTimer: number;
   swayAmp: number;

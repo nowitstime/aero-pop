@@ -741,25 +741,57 @@ function isDurable(bubble: Bubble): boolean {
   return bubble.kind !== 'boss' && (bubble.kind === 'crystal' || bubble.maxHp > 1);
 }
 
+/** Interpolated Fever sky tint at a given Y coordinate, matching drawFeverSky */
+function getFeverSkyColorAt(world: BubbleWorld, y: number): string | null {
+  const duration = getFeverSeconds(world.upgrades.fever);
+  if (world.feverLeft <= 0 || duration <= 0) return null;
+  const elapsed = duration - world.feverLeft;
+  const strength = Math.min(1, elapsed / 0.4, world.feverLeft / 0.9);
+  if (strength <= 0) return null;
+  const t = Math.max(0, Math.min(1, y / Math.max(1, world.height)));
+  let r: number;
+  let g: number;
+  let b: number;
+  let a: number;
+  if (t <= 0.55) {
+    const f = t / 0.55;
+    r = 255;
+    g = Math.round(132 + (178 - 132) * f);
+    b = Math.round(150 + (92 - 150) * f);
+    a = (0.42 + (0.4 - 0.42) * f) * strength;
+  } else {
+    const f = (t - 0.55) / 0.45;
+    r = 255;
+    g = Math.round(178 + (224 - 178) * f);
+    b = Math.round(92 + (130 - 92) * f);
+    a = (0.4 + (0.34 - 0.4) * f) * strength;
+  }
+  return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+}
+
+/** Interpolated Fresh Catch low-sky mint tint at a given Y coordinate */
+function getFreshGlowColorAt(world: BubbleWorld, y: number): string | null {
+  if (world.upgrades.fresh <= 0) return null;
+  const glowH = Math.max(1, world.height * 0.28);
+  const t = (world.height - y) / glowH;
+  if (t >= 1) return null;
+  const alpha = Math.min(0.14, 0.05 + world.upgrades.fresh * 0.004) * (1 - Math.max(0, t));
+  if (alpha <= 0) return null;
+  return `rgba(164, 255, 206, ${alpha.toFixed(3)})`;
+}
+
 /** Swaps the sharp bubbles behind a durable orb for their blurred copies */
 function blurBehindOrb(
   ctx: DrawContext,
   bank: BubbleSpriteBank,
-  bubbles: Bubble[],
+  world: BubbleWorld,
   index: number,
   r: number,
   time: number
 ): void {
+  const bubbles = world.bubbles;
   const orb = bubbles[index];
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.fillStyle = '#000';
-  ctx.fill();
-  ctx.globalCompositeOperation = 'source-over';
-
-  let clipped = false;
+  const behind: { other: Bubble; dx: number; dy: number; otherR: number }[] = [];
   // Only bubbles drawn before this one are behind it
   for (let i = 0; i < index; i++) {
     const other = bubbles[i];
@@ -768,10 +800,32 @@ function blurBehindOrb(
     const otherR = other.radius * other.scaleIn;
     const reach = r + otherR * 1.18;
     if (otherR <= 2 || dx * dx + dy * dy >= reach * reach) continue;
-    if (!clipped) {
-      ctx.clip();
-      clipped = true;
-    }
+    behind.push({ other, dx, dy, otherR });
+  }
+  if (behind.length === 0) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000000';
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+
+  const feverColor = getFeverSkyColorAt(world, orb.y);
+  if (feverColor) {
+    ctx.fillStyle = feverColor;
+    ctx.fill();
+  }
+  const freshColor = getFreshGlowColorAt(world, orb.y);
+  if (freshColor) {
+    ctx.fillStyle = freshColor;
+    ctx.fill();
+  }
+
+  ctx.clip();
+  for (let i = 0; i < behind.length; i++) {
+    const { other, dx, dy, otherR } = behind[i];
     const sprite =
       other.rarity > 0
         ? bank.spectrumBlurred[getSpectrumStop(getBubbleLiveHue(other, time))]
@@ -1118,13 +1172,13 @@ function drawPopBurst(ctx: DrawContext, bank: BubbleSpriteBank, ring: PopRing): 
 function drawGlassyBubble(
   ctx: DrawContext,
   bank: BubbleSpriteBank,
-  bubbles: Bubble[],
+  world: BubbleWorld,
   index: number,
   time: number,
   isHovered: boolean,
   reducedMotion: boolean
 ): void {
-  const bubble = bubbles[index];
+  const bubble = world.bubbles[index];
   const wobble = reducedMotion
     ? 0
     : Math.sin(time * bubble.wobbleSpeed + bubble.wobblePhase) * 0.024;
@@ -1148,7 +1202,7 @@ function drawGlassyBubble(
 
   // Durable orbs are their own glass: they blur what is behind and draw a frosted sprite
   const isGlass = isDurable(bubble);
-  if (isGlass) blurBehindOrb(ctx, bank, bubbles, index, r, time);
+  if (isGlass) blurBehindOrb(ctx, bank, world, index, r, time);
   if (!isGlass) ctx.drawImage(sprite, -drawHalf, -drawHalf, drawSize, drawSize);
   if (bubble.rarity > 0 && !isGlass) {
     if (isHovered) {
@@ -1250,6 +1304,7 @@ function drawSkySpikes(
       ctx.drawImage(bank.spikeTip, -bank.spikeTip.width / 2, -h, bank.spikeTip.width, h);
       ctx.rotate((Math.PI * 2) / tips.length);
     }
+    ctx.globalAlpha = 1;
     const facets = bank.spikeFacets;
     ctx.drawImage(facets, -facets.width / 2, -facets.height / 2, facets.width, facets.height);
     ctx.restore();
@@ -1515,8 +1570,9 @@ function drawCues(
 
 /** Warm sunset light over the sky while Bubble Fever runs, easing in and out */
 function drawFeverSky(ctx: DrawContext, world: BubbleWorld): void {
-  if (world.feverLeft <= 0) return;
-  const elapsed = getFeverSeconds(world.upgrades.fever) - world.feverLeft;
+  const duration = getFeverSeconds(world.upgrades.fever);
+  if (world.feverLeft <= 0 || duration <= 0) return;
+  const elapsed = duration - world.feverLeft;
   const strength = Math.min(1, elapsed / 0.4, world.feverLeft / 0.9);
   if (strength <= 0) return;
 
@@ -1534,9 +1590,10 @@ function drawFeverTitle(
   world: BubbleWorld,
   reducedMotion: boolean
 ): void {
-  if (world.feverLeft <= 0) return;
-  const elapsed = getFeverSeconds(world.upgrades.fever) - world.feverLeft;
-  if (elapsed > 1.5) return;
+  const duration = getFeverSeconds(world.upgrades.fever);
+  if (world.feverLeft <= 0 || duration <= 0) return;
+  const elapsed = duration - world.feverLeft;
+  if (elapsed < 0 || elapsed > 1.5) return;
   const settle = reducedMotion ? 1 : Math.min(1, elapsed / 0.2);
   const scale = 1 + 0.5 * (1 - settle) * (1 - settle);
   const size = Math.min(54, world.width * 0.115);
@@ -1630,7 +1687,7 @@ export function renderBubbleWorld(
     drawGlassyBubble(
       ctx,
       bank,
-      world.bubbles,
+      world,
       i,
       world.time,
       bubble.id === options.hoveredBubbleId,

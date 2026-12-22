@@ -49,6 +49,8 @@ import {
   getIncomeBoost,
   STREAK_FULL_HITS,
 } from './bubbleEngine';
+import { parseColor } from './glContext';
+import { summarizeRun } from './perfReport';
 
 function createSeededRng(seed = 42): () => number {
   let state = seed >>> 0;
@@ -75,7 +77,6 @@ function makeBubble(
     radius: opts?.radius ?? 36,
     vx: 0,
     vy: opts?.vy ?? 45,
-    pinGlances: 0,
     pinImmuneTimer: 0,
     swayAmp: 0,
     swaySpeed: 0,
@@ -943,4 +944,60 @@ test('Rapid stays locked on a boss in reach when a bubble is closer to the finge
   stepWorld(world, 0.02, rng, true);
   assert.ok(titan.hp < titan.maxHp);
   assert.ok(world.bubbles.includes(near));
+});
+
+test('parseColor supports 3-digit and 6-digit hex and rejects invalid hex', () => {
+  assert.deepEqual(parseColor('#fff'), { r: 1, g: 1, b: 1, a: 1 });
+  assert.deepEqual(parseColor('#000'), { r: 0, g: 0, b: 0, a: 1 });
+  assert.deepEqual(parseColor('#0af'), { r: 0, g: 170 / 255, b: 1, a: 1 });
+  assert.deepEqual(parseColor('#123456'), {
+    r: 0x12 / 255,
+    g: 0x34 / 255,
+    b: 0x56 / 255,
+    a: 1,
+  });
+  assert.throws(() => parseColor('#12345'));
+  assert.throws(() => parseColor('#xyz'));
+});
+
+test('adoptSavedProgress clears active Fever, Streak, and recentIncome on a reset save', () => {
+  const { world } = createBoostWorld({ streak: 10, fever: 5 });
+  world.pops = 5000;
+  world.totalPopped = 5000;
+  world.feverLeft = 4;
+  world.feverMeter = 120;
+  world.streakHits = 30;
+  world.streakIdle = 1.2;
+  world.recentIncome = 900;
+
+  adoptSavedProgress(
+    world,
+    {
+      pops: 0,
+      totalPopped: 0,
+      upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 },
+      modes: { rapid: 0, splash: 0, chain: 0 },
+      equippedMode: 'tap',
+    },
+    0
+  );
+
+  assert.equal(world.feverLeft, 0);
+  assert.equal(world.feverMeter, 0);
+  assert.equal(world.streakHits, 0);
+  assert.equal(world.streakIdle, 0);
+  assert.equal(world.recentIncome, 0);
+});
+
+test('summarizeRun handles zero-duration sample windows without Infinity or NaN', () => {
+  const line = summarizeRun({
+    name: 'ZeroSpan',
+    samples: [
+      { at: 1000, waitMs: 1, simMs: 1, drawMs: 1, presentMs: 1, bubbles: 5, droplets: 2 },
+      { at: 1000, waitMs: 1, simMs: 1, drawMs: 1, presentMs: 1, bubbles: 5, droplets: 2 },
+    ],
+    screenStart: null,
+    screenEnd: null,
+  });
+  assert.equal(line, 'ZeroSpan: too few frames');
 });

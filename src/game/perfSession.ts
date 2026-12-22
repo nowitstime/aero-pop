@@ -1,4 +1,11 @@
-import { createInitialWorld, popBubbleAt, stepWorld, type BubbleWorld, type Rng } from './bubbleEngine';
+import {
+  createInitialWorld,
+  popBubbleAt,
+  resizeWorld,
+  stepWorld,
+  type BubbleWorld,
+  type Rng,
+} from './bubbleEngine';
 import { renderBubbleWorld } from './bubbleRenderer';
 import type { FrameClock, ScreenCounts } from './frameClock';
 import { describeStutters, summarizeRun, type FrameSample, type PerfRun } from './perfReport';
@@ -27,6 +34,7 @@ export interface SpeedTest extends PerfSession {
   kind: 'test';
   /** Draws the next frame; returns the report after the last scene */
   frame(now: number, clock: FrameClock, dpr: number): string | null;
+  resize(width: number, height: number): void;
   dispose(): void;
 }
 
@@ -121,7 +129,9 @@ const SCENES: Scene[] = [
   },
 ];
 
-export function createSpeedTest(width: number, height: number): SpeedTest {
+export function createSpeedTest(initialWidth: number, initialHeight: number): SpeedTest {
+  let width = initialWidth;
+  let height = initialHeight;
   let rng = createSeededRng(5);
   // About the run Jack reported lag in
   const fullSky = createInitialWorld(
@@ -136,8 +146,8 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
     },
     rng
   );
-  // Let the sky fill up before the first scene
-  for (let i = 0; i < 1200; i++) stepWorld(fullSky, 1 / 60, rng, false, false);
+  // Warm up in chunks inside frame() so clicking "Speed test" never freezes the UI
+  let warmupLeft = 1200;
   let world = fullSky;
 
   const reports: string[] = [];
@@ -154,8 +164,25 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
 
   return {
     kind: 'test',
-    getStatus: () => `Speed test · ${Math.min(sceneIndex + 1, SCENES.length)} of ${SCENES.length}`,
+    getStatus: () =>
+      warmupLeft > 0
+        ? 'Speed test · preparing…'
+        : `Speed test · ${Math.min(sceneIndex + 1, SCENES.length)} of ${SCENES.length}`,
+    resize(nextWidth, nextHeight) {
+      width = nextWidth;
+      height = nextHeight;
+      resizeWorld(fullSky, nextWidth, nextHeight);
+      if (world !== fullSky) {
+        resizeWorld(world, nextWidth, nextHeight);
+      }
+    },
     frame(now, clock, dpr) {
+      if (warmupLeft > 0) {
+        const chunk = Math.min(warmupLeft, 200);
+        for (let i = 0; i < chunk; i++) stepWorld(fullSky, 1 / 60, rng, false, false);
+        warmupLeft -= chunk;
+        return null;
+      }
       const start = performance.now();
       if (sceneStart === 0) {
         sceneStart = now;

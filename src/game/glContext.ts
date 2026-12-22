@@ -60,13 +60,20 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   return [channel(0), channel(8), channel(4)];
 }
 
-/** Reads the colour forms the game uses: #rrggbb, rgb(), rgba(), hsl() and hsla() with commas */
+/** Reads the colour forms the game uses: #rgb, #rrggbb, rgb(), rgba(), hsl() and hsla() with commas */
 export function parseColor(text: string): Rgba {
   const cached = colorCache.get(text);
   if (cached) return cached;
   let color: Rgba;
   if (text.startsWith('#')) {
-    const n = Number.parseInt(text.slice(1), 16);
+    let hex = text.slice(1);
+    if (hex.length === 3) {
+      hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    }
+    if (hex.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(hex)) {
+      throw new Error(`Unsupported colour: ${text}`);
+    }
+    const n = Number.parseInt(hex, 16);
     color = { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255, a: 1 };
   } else {
     const parts = text.slice(text.indexOf('(') + 1, -1).split(',').map(Number.parseFloat);
@@ -196,11 +203,20 @@ export class GlContext2D implements DrawContext {
   private vertexCount = 0;
   private indexCount = 0;
   private batches: Batch[] = [];
+  private clearedThisFrame = false;
 
   private atlas!: WebGLTexture;
+  private atlasWidth = ATLAS_WIDTH;
   private atlasHeight = 1;
+  private atlasTextures: WebGLTexture[] = [];
   private readonly atlasRegions = new Map<HTMLCanvasElement, ImageRegion>();
   private readonly ownTextures = new Map<HTMLCanvasElement, OwnTexture>();
+  private pendingDeleteTextures: WebGLTexture[] = [];
+  private program: WebGLProgram | null = null;
+  private vertexBuffer: WebGLBuffer | null = null;
+  private indexBuffer: WebGLBuffer | null = null;
+  private onContextLost: ((event: Event) => void) | null = null;
+  private onContextRestored: (() => void) | null = null;
   private sizeLocation: WebGLUniformLocation | null = null;
   private frame = 0;
   private lost = false;
@@ -224,18 +240,56 @@ export class GlContext2D implements DrawContext {
     }) as WebGLRenderingContext | null;
     if (!gl) return null;
     const context = new GlContext2D(surface, gl, sprites);
-    context.setUp();
+    if (!context.setUp()) {
+      context.dispose();
+      return null;
+    }
 
     // Phones may take the graphics chip away while the app is in the background
-    surface.addEventListener('webglcontextlost', (event) => {
+    context.onContextLost = (event: Event) => {
       event.preventDefault();
       context.lost = true;
-    });
-    surface.addEventListener('webglcontextrestored', () => {
+    };
+    context.onContextRestored = () => {
       context.lost = false;
-      context.setUp();
-    });
+      if (!context.setUp()) {
+        context.lost = true;
+      }
+    };
+    surface.addEventListener('webglcontextlost', context.onContextLost);
+    surface.addEventListener('webglcontextrestored', context.onContextRestored);
     return context;
+  }
+
+  dispose(): void {
+    if (this.onContextLost) {
+      this.surface.removeEventListener('webglcontextlost', this.onContextLost);
+      this.onContextLost = null;
+    }
+    if (this.onContextRestored) {
+      this.surface.removeEventListener('webglcontextrestored', this.onContextRestored);
+      this.onContextRestored = null;
+    }
+    const { gl } = this;
+    for (const tex of this.atlasTextures) gl.deleteTexture(tex);
+    this.atlasTextures = [];
+    this.atlasRegions.clear();
+    for (const own of this.ownTextures.values()) gl.deleteTexture(own.texture);
+    this.ownTextures.clear();
+    for (const tex of this.pendingDeleteTextures) gl.deleteTexture(tex);
+    this.pendingDeleteTextures = [];
+    if (this.vertexBuffer) {
+      gl.deleteBuffer(this.vertexBuffer);
+      this.vertexBuffer = null;
+    }
+    if (this.indexBuffer) {
+      gl.deleteBuffer(this.indexBuffer);
+      this.indexBuffer = null;
+    }
+    if (this.program) {
+      gl.deleteProgram(this.program);
+      this.program = null;
+    }
   }
 
   getGpuName(): string {
@@ -243,51 +297,75 @@ export class GlContext2D implements DrawContext {
     return String(this.gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? this.gl.RENDERER));
   }
 
-  private setUp(): void {
+  private setUp(): boolean {
     const { gl } = this;
-    const program = gl.createProgram();
-    for (const [type, source] of [
-      [gl.VERTEX_SHADER, VERTEX_SHADER],
-      [gl.FRAGMENT_SHADER, FRAGMENT_SHADER],
-    ] as const) {
-      const shader = gl.createShader(type);
-      if (!shader) return;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      if (gl.isContextLost()) return;
-      throw new Error(`WebGL program failed: ${gl.getProgramInfoLog(program)}`);
-    }
-    gl.useProgram(program);
-    this.sizeLocation = gl.getUniformLocation(program, 'uSize');
+    try {
+      const program = gl.createProgram();
+      if (!program) return false;
+      for (const [type, source] of [
+        [gl.VERTEX_SHADER, VERTEX_SHADER],
+        [gl.FRAGMENT_SHADER, FRAGMENT_SHADER],
+      ] as const) {
+        const shader = gl.createShader(type);
+        if (!shader) {
+          gl.deleteProgram(program);
+          return false;
+        }
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+        gl.deleteShader(shader);
+      }
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        gl.deleteProgram(program);
+        return false;
+      }
+      if (this.program) gl.deleteProgram(this.program);
+      this.program = program;
+      gl.useProgram(program);
+      this.sizeLocation = gl.getUniformLocation(program, 'uSize');
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-    const attributes: [string, number, number, boolean, number][] = [
-      ['aPos', 2, gl.FLOAT, false, 0],
-      ['aUv', 2, gl.FLOAT, false, 8],
-      ['aColor', 4, gl.UNSIGNED_BYTE, true, 16],
-      ['aEdge', 3, gl.FLOAT, false, 20],
-    ];
-    for (const [name, size, type, normalized, offset] of attributes) {
-      const location = gl.getAttribLocation(program, name);
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, size, type, normalized, STRIDE * 4, offset);
-    }
+      const vertexBuffer = gl.createBuffer();
+      const indexBuffer = gl.createBuffer();
+      if (!vertexBuffer || !indexBuffer) {
+        if (vertexBuffer) gl.deleteBuffer(vertexBuffer);
+        if (indexBuffer) gl.deleteBuffer(indexBuffer);
+        return false;
+      }
+      if (this.vertexBuffer) gl.deleteBuffer(this.vertexBuffer);
+      if (this.indexBuffer) gl.deleteBuffer(this.indexBuffer);
+      this.vertexBuffer = vertexBuffer;
+      this.indexBuffer = indexBuffer;
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+      const attributes: [string, number, number, boolean, number][] = [
+        ['aPos', 2, gl.FLOAT, false, 0],
+        ['aUv', 2, gl.FLOAT, false, 8],
+        ['aColor', 4, gl.UNSIGNED_BYTE, true, 16],
+        ['aEdge', 3, gl.FLOAT, false, 20],
+      ];
+      for (const [name, size, type, normalized, offset] of attributes) {
+        const location = gl.getAttribLocation(program, name);
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, type, normalized, STRIDE * 4, offset);
+      }
 
-    gl.enable(gl.BLEND);
-    gl.clearColor(0, 0, 0, 0);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    this.ownTextures.clear();
-    this.buildAtlas();
+      gl.enable(gl.BLEND);
+      gl.clearColor(0, 0, 0, 0);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      this.ownTextures.clear();
+      this.pendingDeleteTextures = [];
+      return this.buildAtlas();
+    } catch {
+      return false;
+    }
   }
 
-  private createTexture(image: HTMLCanvasElement): WebGLTexture {
+  private createTexture(image: HTMLCanvasElement): WebGLTexture | null {
     const { gl } = this;
     const texture = gl.createTexture();
+    if (!texture) return null;
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -297,57 +375,94 @@ export class GlContext2D implements DrawContext {
     return texture;
   }
 
-  /** Packs all sprites into one picture, in rows, so they can be drawn without switching textures */
-  private buildAtlas(): void {
-    const places = new Map<HTMLCanvasElement, { x: number; y: number }>();
-    // The top left corner stays plain white, for shapes without a picture
+  /** Packs all sprites into one or more texture pages within MAX_TEXTURE_SIZE */
+  private buildAtlas(): boolean {
+    const maxTex = Number(this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE)) || 2048;
+    const pageWidth = Math.min(ATLAS_WIDTH, maxTex);
+
+    for (const tex of this.atlasTextures) this.gl.deleteTexture(tex);
+    this.atlasTextures = [];
+    this.atlasRegions.clear();
+
+    const sorted = [...this.sprites].sort((a, b) => b.height - a.height);
+    let pageIndex = 0;
+    let places = new Map<HTMLCanvasElement, { x: number; y: number }>();
+    // Page 0 reserves the top left corner as plain white for shapes without a picture
     let x = 8;
     let y = 0;
     let rowHeight = 8;
-    for (const sprite of [...this.sprites].sort((a, b) => b.height - a.height)) {
-      if (x + sprite.width > ATLAS_WIDTH) {
+
+    const flushPage = (): boolean => {
+      const sheetHeight = Math.max(1, y + rowHeight);
+      const sheet = document.createElement('canvas');
+      sheet.width = pageWidth;
+      sheet.height = sheetHeight;
+      const ctx = sheet.getContext('2d');
+      if (ctx) {
+        if (pageIndex === 0) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, 6, 6);
+        }
+        for (const [sprite, place] of places) ctx.drawImage(sprite, place.x, place.y);
+      }
+      const texture = this.createTexture(sheet);
+      if (!texture) return false;
+      this.atlasTextures.push(texture);
+      if (pageIndex === 0) {
+        this.atlas = texture;
+        this.atlasWidth = pageWidth;
+        this.atlasHeight = sheet.height;
+      }
+      for (const [sprite, place] of places) {
+        this.atlasRegions.set(sprite, {
+          texture,
+          ...place,
+          textureWidth: sheet.width,
+          textureHeight: sheet.height,
+        });
+      }
+      pageIndex += 1;
+      places = new Map();
+      x = 0;
+      y = 0;
+      rowHeight = 0;
+      return true;
+    };
+
+    for (const sprite of sorted) {
+      if (sprite.width > maxTex || sprite.height > maxTex) continue;
+      if (x + sprite.width > pageWidth) {
         x = 0;
         y += rowHeight + ATLAS_GAP;
         rowHeight = 0;
+      }
+      if (y + sprite.height > maxTex) {
+        if (!flushPage()) return false;
       }
       places.set(sprite, { x, y });
       x += sprite.width + ATLAS_GAP;
       rowHeight = Math.max(rowHeight, sprite.height);
     }
 
-    const sheet = document.createElement('canvas');
-    sheet.width = ATLAS_WIDTH;
-    sheet.height = y + rowHeight;
-    const ctx = sheet.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, 6, 6);
-      for (const [sprite, place] of places) ctx.drawImage(sprite, place.x, place.y);
+    if (pageIndex === 0 || places.size > 0) {
+      if (!flushPage()) return false;
     }
-    this.atlas = this.createTexture(sheet);
-    this.atlasHeight = sheet.height;
-    this.atlasRegions.clear();
-    for (const [sprite, place] of places) {
-      this.atlasRegions.set(sprite, {
-        texture: this.atlas,
-        ...place,
-        textureWidth: sheet.width,
-        textureHeight: sheet.height,
-      });
-    }
+    return true;
   }
 
-  private getRegion(image: HTMLCanvasElement): ImageRegion {
+  private getRegion(image: HTMLCanvasElement): ImageRegion | null {
     const shared = this.atlasRegions.get(image);
     if (shared) return shared;
 
     const version = getCanvasVersion(image);
     let own = this.ownTextures.get(image);
     if (!own || own.version !== version) {
-      // A new texture instead of an update: the graphics chip may still be reading the old one
-      if (own) this.gl.deleteTexture(own.texture);
+      // Defer deleting the old texture until after flush so earlier queued batches stay valid
+      const nextTexture = this.createTexture(image);
+      if (!nextTexture) return own ?? null;
+      if (own) this.pendingDeleteTextures.push(own.texture);
       own = {
-        texture: this.createTexture(image),
+        texture: nextTexture,
         x: 0,
         y: 0,
         textureWidth: image.width,
@@ -526,8 +641,11 @@ export class GlContext2D implements DrawContext {
   // --- Triangles ---
 
   private startShape(texture: WebGLTexture, vertices: number, indices: number): boolean {
-    if (this.vertexCount + vertices > MAX_VERTICES || this.indexCount + indices > this.indices.length) {
+    if (vertices > MAX_VERTICES || indices > this.indices.length) {
       return false;
+    }
+    if (this.vertexCount + vertices > MAX_VERTICES || this.indexCount + indices > this.indices.length) {
+      this.drawPending(false);
     }
     const erase = this.globalCompositeOperation === 'destination-out';
     const last = this.batches[this.batches.length - 1];
@@ -567,7 +685,7 @@ export class GlContext2D implements DrawContext {
   }
 
   private addShapeVertex(x: number, y: number, color: number, qx = 0, qy = 0, reach = NO_EDGE): number {
-    return this.addVertex(x, y, 3 / ATLAS_WIDTH, 3 / this.atlasHeight, color, qx, qy, reach);
+    return this.addVertex(x, y, 3 / this.atlasWidth, 3 / this.atlasHeight, color, qx, qy, reach);
   }
 
   drawImage(image: HTMLCanvasElement, ...box: number[]): void {
@@ -575,6 +693,7 @@ export class GlContext2D implements DrawContext {
       box.length === 8 ? box : [0, 0, image.width, image.height, box[0], box[1], box[2], box[3]];
     if (sw <= 0 || sh <= 0 || this.globalAlpha <= 0) return;
     const region = this.getRegion(image);
+    if (!region) return;
     if (!this.startShape(region.texture, 4, 6)) return;
 
     const { a, b, c, d, e, f } = this.matrix;
@@ -614,6 +733,7 @@ export class GlContext2D implements DrawContext {
     this.vertexCount = 0;
     this.indexCount = 0;
     this.batches = [];
+    this.clearedThisFrame = false;
   }
 
   fillRect(x: number, y: number, w: number, h: number): void {
@@ -764,16 +884,19 @@ export class GlContext2D implements DrawContext {
     }
   }
 
-  /** Draws everything since the last clear onto the surface; false while the graphics chip is away */
-  flush(): boolean {
+  private drawPending(forceClear: boolean): void {
     const { gl, surface } = this;
-    this.frame += 1;
     if (this.lost || gl.isContextLost()) {
-      this.clearRect();
-      return false;
+      this.vertexCount = 0;
+      this.indexCount = 0;
+      this.batches = [];
+      return;
     }
-    gl.viewport(0, 0, surface.width, surface.height);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!this.clearedThisFrame && (forceClear || this.indexCount > 0)) {
+      gl.viewport(0, 0, surface.width, surface.height);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      this.clearedThisFrame = true;
+    }
     if (this.indexCount > 0) {
       gl.uniform2f(this.sizeLocation, surface.width, surface.height);
       gl.bufferData(
@@ -787,6 +910,24 @@ export class GlContext2D implements DrawContext {
         gl.blendFunc(batch.erase ? gl.ZERO : gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.drawElements(gl.TRIANGLES, batch.indexCount, gl.UNSIGNED_SHORT, batch.firstIndex * 2);
       }
+      this.vertexCount = 0;
+      this.indexCount = 0;
+      this.batches = [];
+    }
+  }
+
+  /** Draws everything since the last clear onto the surface; false while the graphics chip is away */
+  flush(): boolean {
+    const { gl } = this;
+    this.frame += 1;
+    if (this.lost || gl.isContextLost()) {
+      this.clearRect();
+      return false;
+    }
+    this.drawPending(true);
+    if (this.pendingDeleteTextures.length > 0) {
+      for (const tex of this.pendingDeleteTextures) gl.deleteTexture(tex);
+      this.pendingDeleteTextures = [];
     }
     if (this.frame % TEXTURE_IDLE_FRAMES === 0) {
       for (const [image, own] of this.ownTextures) {

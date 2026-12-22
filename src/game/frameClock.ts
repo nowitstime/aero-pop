@@ -93,6 +93,7 @@ interface Painter {
   gpuName: string | null;
   /** False when there is no picture to show */
   flush(): boolean;
+  dispose(): void;
 }
 
 /**
@@ -102,11 +103,11 @@ interface Painter {
 function createPainter(surface: HTMLCanvasElement | OffscreenCanvas): Painter | null {
   if (new URLSearchParams(window.location.search).get('draw') !== 'canvas') {
     const gl = GlContext2D.create(surface, getStaticSprites());
-    if (gl) return { ctx: gl, gpuName: gl.getGpuName(), flush: () => gl.flush() };
+    if (gl) return { ctx: gl, gpuName: gl.getGpuName(), flush: () => gl.flush(), dispose: () => gl.dispose() };
   }
   // Same drawing calls on both kinds of canvas; only the TypeScript types differ
   const ctx = surface.getContext('2d') as CanvasRenderingContext2D | null;
-  return ctx && { ctx, gpuName: null, flush: () => true };
+  return ctx && { ctx, gpuName: null, flush: () => true, dispose: () => {} };
 }
 
 function createPageClock(canvas: HTMLCanvasElement, onFrame: (now: number) => void): FrameClock | null {
@@ -137,7 +138,10 @@ function createPageClock(canvas: HTMLCanvasElement, onFrame: (now: number) => vo
       if (rafId === 0) rafId = window.requestAnimationFrame(tick);
     },
     stop,
-    dispose: stop,
+    dispose() {
+      stop();
+      painter.dispose();
+    },
   };
 }
 
@@ -187,7 +191,15 @@ function createWorkerClock(
     if (silentChecks >= MAX_SILENT_CHECKS) fail();
   }, 1000);
 
-  const offscreen = canvas.transferControlToOffscreen();
+  let offscreen: OffscreenCanvas;
+  try {
+    offscreen = canvas.transferControlToOffscreen();
+  } catch {
+    window.clearInterval(watchdog);
+    worker.terminate();
+    painter.dispose();
+    return null;
+  }
   send({ type: 'canvas', canvas: offscreen }, [offscreen]);
 
   return {
@@ -219,6 +231,7 @@ function createWorkerClock(
       running = false;
       window.clearInterval(watchdog);
       worker.terminate();
+      painter.dispose();
     },
   };
 }

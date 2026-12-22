@@ -103,7 +103,12 @@ export const AeroHud: React.FC<AeroHudProps> = ({
             </div>
           </div>
           {(showStreak || showFever) && (
-            <BoostMeter worldRef={worldRef} showStreak={showStreak} showFever={showFever} />
+            <BoostMeter
+              worldRef={worldRef}
+              showStreak={showStreak}
+              showFever={showFever}
+              paused={paused}
+            />
           )}
         </div>
 

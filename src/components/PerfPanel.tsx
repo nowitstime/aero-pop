@@ -33,7 +33,47 @@ export const PerfStatus: React.FC<{ session: PerfSession }> = ({ session }) => {
 /** Shows a finished report with ways to send it on */
 export const PerfReportDialog: React.FC<{ report: string; onClose: () => void }> = ({ report, onClose }) => {
   const [copied, setCopied] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const textRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    closeBtnRef.current?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const root = dialogRef.current;
+      if (!root) return;
+      const focusable = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !root.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !root.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target === e.currentTarget) {
+      onClose();
+    }
+  };
 
   const handleCopy = async () => {
     try {
@@ -55,12 +95,16 @@ export const PerfReportDialog: React.FC<{ report: string; onClose: () => void }>
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#063864]/32 px-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#063864]/32 px-4 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="perf-report-title"
+      onClick={handleBackdropClick}
     >
-      <div className="liquid-glass-panel w-full max-w-md rounded-3xl p-5 text-[#064270]">
+      <div
+        ref={dialogRef}
+        className="liquid-glass-panel w-full max-w-md rounded-3xl p-5 text-[#064270]"
+      >
         <h2 id="perf-report-title" className="font-display text-xl font-bold text-[#053b66]">
           Performance report
         </h2>
@@ -80,7 +124,7 @@ export const PerfReportDialog: React.FC<{ report: string; onClose: () => void }>
               Share
             </button>
           )}
-          <button type="button" onClick={onClose} className={buttonClass}>
+          <button ref={closeBtnRef} type="button" onClick={onClose} className={buttonClass}>
             Close
           </button>
         </div>

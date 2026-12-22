@@ -11,6 +11,7 @@ interface BoostMeterProps {
   worldRef: React.RefObject<BubbleWorld | null>;
   showStreak: boolean;
   showFever: boolean;
+  paused: boolean;
 }
 
 const LABEL_STYLE: React.CSSProperties = {
@@ -23,7 +24,7 @@ const LABEL_STYLE: React.CSSProperties = {
  * Pop Streak bonus and Bubble Fever meter under the tier bar.
  * Writes to the DOM directly each frame, because both change far more often than React state should.
  */
-export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, showFever }) => {
+export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, showFever, paused }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const fillRef = useRef<HTMLDivElement | null>(null);
   const streakRef = useRef<HTMLSpanElement | null>(null);
@@ -34,18 +35,18 @@ export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, sh
     const setText = (el: HTMLElement | null, text: string) => {
       if (el && el.textContent !== text) el.textContent = text;
     };
-    const frame = () => {
-      rafId = window.requestAnimationFrame(frame);
+    const sync = () => {
       const world = worldRef.current;
       const root = rootRef.current;
       if (!world || !root) return;
 
       const { streak, fever } = world.upgrades;
-      const inFever = world.feverLeft > 0;
+      const feverDuration = getFeverSeconds(fever);
+      const inFever = world.feverLeft > 0 && feverDuration > 0;
       root.dataset.fever = inFever ? 'on' : 'off';
 
       const fill = inFever
-        ? world.feverLeft / getFeverSeconds(fever)
+        ? world.feverLeft / feverDuration
         : world.feverMeter / FEVER_METER_FULL;
       if (fillRef.current) {
         fillRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, fill)).toFixed(3)})`;
@@ -56,9 +57,15 @@ export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, sh
       setText(streakRef.current, `Streak +${bonus}%`);
       if (streakRef.current) streakRef.current.style.opacity = bonus > 0 ? '1' : '0.6';
     };
+    sync();
+    if (paused) return;
+    const frame = () => {
+      rafId = window.requestAnimationFrame(frame);
+      sync();
+    };
     rafId = window.requestAnimationFrame(frame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [worldRef]);
+  }, [worldRef, paused]);
 
   return (
     <div

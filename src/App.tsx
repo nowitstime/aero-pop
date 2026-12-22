@@ -113,6 +113,9 @@ export default function App() {
   const perfSessionRef = useRef(perfSession);
   perfSessionRef.current = perfSession;
 
+  const perfReportRef = useRef<string | null>(perfReport);
+  perfReportRef.current = perfReport;
+
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<BubbleWorld | null>(null);
@@ -180,9 +183,9 @@ export default function App() {
     setProgress(nextProgress);
   }, []);
 
-  const flushSave = useCallback((world: BubbleWorld | null = worldRef.current) => {
+  const flushSave = useCallback((world: BubbleWorld | null = worldRef.current, skipSync = false) => {
     if (!world) return;
-    syncFromOtherTabs(world);
+    if (!skipSync) syncFromOtherTabs(world);
     saveDirtyRef.current = false;
     lastSaveTimeRef.current = performance.now();
     saveGame({
@@ -349,7 +352,7 @@ export default function App() {
       const result = buyPassiveUpgrade(world, id);
       if (!result.purchased) return;
 
-      flushSave(world);
+      flushSave(world, true);
       lastProgressSyncRef.current = performance.now();
       setProgress(result.progress);
       soundRef.current?.playUpgradePurchase();
@@ -367,7 +370,7 @@ export default function App() {
         if (world.equippedMode === id) return;
         if (equipMode(world, id)) {
           releaseRapid();
-          flushSave(world);
+          flushSave(world, true);
           lastProgressSyncRef.current = performance.now();
           setProgress(getWorldSnapshot(world));
           soundRef.current?.playUiClick();
@@ -377,7 +380,7 @@ export default function App() {
 
       const result = buyOrUpgradeMode(world, id);
       if (!result.purchased) return;
-      flushSave(world);
+      flushSave(world, true);
       lastProgressSyncRef.current = performance.now();
       setProgress(result.progress);
       soundRef.current?.playUpgradePurchase();
@@ -393,7 +396,7 @@ export default function App() {
       const result = buyOrUpgradeMode(world, id);
       if (!result.purchased) return;
 
-      flushSave(world);
+      flushSave(world, true);
       lastProgressSyncRef.current = performance.now();
       setProgress(result.progress);
       soundRef.current?.playUpgradePurchase();
@@ -412,7 +415,7 @@ export default function App() {
     if (world) {
       syncFromOtherTabs(world);
       const nextProgress = resetWorldProgress(world);
-      flushSave(world);
+      flushSave(world, true);
       lastProgressSyncRef.current = performance.now();
       setProgress(nextProgress);
       setPulseKey(0);
@@ -442,6 +445,7 @@ export default function App() {
       initialView: gameStateRef.current === 'playing' ? 'playing' : 'title',
       onNavigate: (view) => {
         releaseRapid();
+        setPerfReport(null);
         if (view === 'title') {
           if (saveDirtyRef.current) flushSave();
           hoveredIdRef.current = null;
@@ -474,6 +478,13 @@ export default function App() {
       if (perfSessionRef.current?.kind === 'test') return;
 
       const key = e.key;
+      if (perfReportRef.current !== null) {
+        if (key === 'Escape') {
+          e.preventDefault();
+          setPerfReport(null);
+        }
+        return;
+      }
       soundRef.current?.unlock();
 
       if (gameStateRef.current === 'title' && (key === 'Enter' || key === ' ')) {
@@ -619,6 +630,9 @@ export default function App() {
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
       resizeWorld(world, w, h);
+      if (perfSessionRef.current?.kind === 'test') {
+        perfSessionRef.current.resize(w, h);
+      }
       setWorldSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
       if (gameStateRef.current === 'paused') {
         draw(null, null);
@@ -658,7 +672,13 @@ export default function App() {
     const finishPerf = (report: string) => {
       perfSessionRef.current = null;
       setPerfSession(null);
+      releaseRapid();
+      if (saveDirtyRef.current) {
+        flushSave(world);
+      }
       setPerfReport(`${report}\nUpgrades panel ${drawerOpenRef.current ? 'open' : 'closed'}`);
+      setGameState('paused');
+      backNavRef.current?.push('paused');
     };
 
     const frame = (now: number) => {
@@ -782,7 +802,7 @@ export default function App() {
       resizeObserver.disconnect();
       reducedMotionQuery.removeEventListener?.('change', onMotionChange);
     };
-  }, [flushSave]);
+  }, [flushSave, releaseRapid]);
 
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -985,7 +1005,7 @@ export default function App() {
         </button>
       )}
 
-      {gameState === 'paused' && (
+      {gameState === 'paused' && perfReport === null && (
         <AeroPauseModal
           progress={progress}
           buildId={__APP_BUILD_ID__}

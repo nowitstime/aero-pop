@@ -45,6 +45,7 @@ export function summarizeRun(run: PerfRun): string {
   if (samples.length < 2) return `${run.name}: too few frames`;
   const gaps = getGaps(samples);
   const seconds = (samples[samples.length - 1].at - samples[0].at) / 1000;
+  if (seconds <= 0) return `${run.name}: too few frames`;
   const parts = [
     `${run.name}: ${((samples.length - 1) / seconds).toFixed(1)} fps`,
     `gap ${spread(gaps)} max ${ms(Math.max(...gaps))}`,
