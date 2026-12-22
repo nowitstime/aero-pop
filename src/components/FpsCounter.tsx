@@ -1,40 +1,30 @@
 import React, { useEffect, useRef } from 'react';
+import { getLongestFrameGap, getFramesDrawn } from '../game/frameClock';
 
 const REFRESH_MS = 500;
 
-/** Live frame rate, plus the longest single frame since the last refresh so short stutters show up */
+/** Live rate of the game's own pictures, plus the longest gap between two so short stutters show up */
 export const FpsCounter: React.FC = () => {
   const textRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
-    let rafId = 0;
-    let last = 0;
-    let frames = 0;
-    let elapsed = 0;
-    let slowest = 0;
+    let lastFrames = getFramesDrawn();
+    let lastTime = performance.now();
+    getLongestFrameGap();
 
-    const tick = (now: number) => {
-      rafId = window.requestAnimationFrame(tick);
-      const dt = now - last;
-      const isFirst = last === 0;
-      last = now;
-      // The gap after switching tabs or apps is not a slow frame
-      if (isFirst || document.hidden || dt > 1000) return;
-      frames += 1;
-      elapsed += dt;
-      slowest = Math.max(slowest, dt);
-      if (elapsed < REFRESH_MS) return;
+    const intervalId = window.setInterval(() => {
+      const now = performance.now();
+      const frames = getFramesDrawn();
+      const fps = Math.round(((frames - lastFrames) * 1000) / (now - lastTime));
+      const slowest = Math.round(getLongestFrameGap());
+      lastFrames = frames;
+      lastTime = now;
       // Written straight to the page so measuring never re-renders the game UI
       if (textRef.current) {
-        textRef.current.textContent = `${Math.round((frames * 1000) / elapsed)} FPS · slowest ${Math.round(slowest)} ms`;
+        textRef.current.textContent = fps > 0 ? `${fps} FPS · slowest ${slowest} ms` : 'Paused';
       }
-      frames = 0;
-      elapsed = 0;
-      slowest = 0;
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    }, REFRESH_MS);
+    return () => window.clearInterval(intervalId);
   }, []);
 
   return (

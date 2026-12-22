@@ -36,6 +36,7 @@ import {
   type UnlockableModeId,
 } from './game/bubbleEngine';
 import { renderBubbleWorld } from './game/bubbleRenderer';
+import { createFrameClock } from './game/frameClock';
 import { AeroSoundEngine } from './game/soundEngine';
 import {
   createPwaController,
@@ -537,13 +538,18 @@ export default function App() {
     flushSave,
   ]);
 
-  // Mount isolated 60fps Canvas2D simulation loop once (stops cleanly while paused)
+  // Mount isolated Canvas2D simulation loop once (stops cleanly while paused)
   useEffect(() => {
     const host = canvasHostRef.current;
     const canvas = canvasRef.current;
     if (!host || !canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const clock = createFrameClock(
+      canvas,
+      (now) => frame(now),
+      () => flushSave()
+    );
+    if (!clock) return;
+    const { ctx } = clock;
 
     const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let reducedMotion = reducedMotionQuery.matches;
@@ -560,23 +566,23 @@ export default function App() {
     const world = createInitialWorld(initW, initH, initialSaveRef.current);
     worldRef.current = world;
 
+    const draw = (hoveredBubbleId: number | null, pointerPos: { x: number; y: number } | null) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderBubbleWorld(ctx, world, { hoveredBubbleId, pointerPos, reducedMotion });
+      clock.present();
+    };
+
     const syncCanvasSize = (width: number, height: number) => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.max(320, Math.round(width));
       const h = Math.max(320, Math.round(height));
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+      clock.resize(Math.round(w * dpr), Math.round(h * dpr));
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       resizeWorld(world, w, h);
       setWorldSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
       if (gameStateRef.current === 'paused') {
-        renderBubbleWorld(ctx, world, {
-          hoveredBubbleId: null,
-          pointerPos: null,
-          reducedMotion,
-        });
+        draw(null, null);
       }
     };
 
@@ -589,8 +595,7 @@ export default function App() {
     });
     resizeObserver.observe(host);
 
-    let rafId = 0;
-    let disposed = false;
+    let looping = false;
     let lastTimestamp = performance.now();
     let metaSyncTimer = 0;
 
@@ -612,22 +617,17 @@ export default function App() {
     syncCanvasDataAttributes();
 
     const frame = (now: number) => {
-      rafId = 0;
-      if (disposed) return;
-
       const rawDt = (now - lastTimestamp) / 1000;
       lastTimestamp = now;
 
       if (gameStateRef.current === 'paused') {
+        looping = false;
+        clock.stop();
         if (progressDirtyRef.current) {
           progressDirtyRef.current = false;
           setProgress(getWorldSnapshot(world));
         }
-        renderBubbleWorld(ctx, world, {
-          hoveredBubbleId: null,
-          pointerPos: null,
-          reducedMotion,
-        });
+        draw(null, null);
         return;
       }
 
@@ -680,36 +680,29 @@ export default function App() {
         setIsHoveringBubble(false);
       }
 
-      renderBubbleWorld(ctx, world, {
-        hoveredBubbleId: gameStateRef.current === 'playing' ? hoveredIdRef.current : null,
-        pointerPos: gameStateRef.current === 'playing' ? pointerPosRef.current : null,
-        reducedMotion,
-      });
+      const isPlaying = gameStateRef.current === 'playing';
+      draw(isPlaying ? hoveredIdRef.current : null, isPlaying ? pointerPosRef.current : null);
 
       metaSyncTimer += Math.min(rawDt, 0.05);
       if (metaSyncTimer >= 0.2) {
         metaSyncTimer = 0;
         syncCanvasDataAttributes();
       }
-
-      rafId = window.requestAnimationFrame(frame);
     };
 
     const startLoop = () => {
-      if (disposed || rafId !== 0) return;
+      if (looping) return;
+      looping = true;
       lastTimestamp = performance.now();
-      rafId = window.requestAnimationFrame(frame);
+      clock.start();
     };
 
     restartLoopRef.current = startLoop;
     startLoop();
 
     return () => {
-      disposed = true;
       restartLoopRef.current = null;
-      if (rafId !== 0) {
-        window.cancelAnimationFrame(rafId);
-      }
+      clock.dispose();
       if (saveDirtyRef.current) {
         flushSave(world);
       }
@@ -851,7 +844,7 @@ export default function App() {
         />
       </div>
 
-      {/* Layer 1: Isolated 60fps interactive glassy bubble & ceiling-pin physics canvas */}
+      {/* Layer 1: Isolated interactive glassy bubble & ceiling-pin physics canvas */}
       <div ref={canvasHostRef} className="fixed inset-0 z-10">
         <canvas
           ref={canvasRef}
