@@ -37,6 +37,7 @@ interface BubbleSpriteBank {
   baseBlurred: HTMLCanvasElement;
   spectrumBlurred: HTMLCanvasElement[];
   flash: HTMLCanvasElement;
+  glint: HTMLCanvasElement;
   /** Strips with one tile per spectrum stop */
   droplets: HTMLCanvasElement;
   shards: HTMLCanvasElement;
@@ -369,6 +370,30 @@ function createFlashSprite(): HTMLCanvasElement {
   return off;
 }
 
+const GLINT_SPRITE_HALF = 24;
+/** Arm length of the twinkle in sprite pixels */
+const GLINT_SPRITE_ARM = 20;
+
+/** Four-armed twinkle on rare bubbles */
+function createGlintSprite(): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = GLINT_SPRITE_HALF * 2;
+  off.height = GLINT_SPRITE_HALF * 2;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  ctx.translate(GLINT_SPRITE_HALF, GLINT_SPRITE_HALF);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-GLINT_SPRITE_ARM, 0);
+  ctx.lineTo(GLINT_SPRITE_ARM, 0);
+  ctx.moveTo(0, -GLINT_SPRITE_ARM);
+  ctx.lineTo(0, GLINT_SPRITE_ARM);
+  ctx.stroke();
+  return off;
+}
+
 const DROPLET_TILE = 40;
 /** Droplet radius in tile pixels */
 const DROPLET_TILE_RADIUS = 16;
@@ -447,6 +472,7 @@ function getSpriteBank(): BubbleSpriteBank {
     baseBlurred: createBlurredSprite(baseNormal),
     spectrumBlurred: spectrum.map(createBlurredSprite),
     flash: createFlashSprite(),
+    glint: createGlintSprite(),
     droplets: createDropletStrip(),
     shards: createShardStrip(),
     spikeTip: createSpikeTipSprite(),
@@ -629,7 +655,42 @@ function createFrostSprite(film: HTMLCanvasElement, hue: number): HTMLCanvasElem
   return off;
 }
 
-/** Durable orb in frosted glass. The glass is a cached sprite; only damage and health are drawn live. */
+/** Pixels per CSS pixel in the cached images below; matches the sharpest canvas the game uses */
+const ORB_MARKS_SCALE = 2;
+/** Tint of the marks follows the orb's slow colour drift in steps this wide */
+const ORB_MARKS_HUE_STEP = 30;
+
+interface OrbMarks {
+  canvas: HTMLCanvasElement;
+  key: string;
+}
+
+/** Cracks and health marks take many strokes, so each orb paints them once per hit and then reuses them */
+const orbMarks = new WeakMap<Bubble, OrbMarks>();
+
+function getOrbMarks(bubble: Bubble, liveHue: number): HTMLCanvasElement {
+  const hue = Math.round(liveHue / ORB_MARKS_HUE_STEP) * ORB_MARKS_HUE_STEP;
+  const key = `${bubble.hp}|${bubble.maxHp}|${bubble.radius}|${hue}`;
+  let marks = orbMarks.get(bubble);
+  if (marks?.key === key) return marks.canvas;
+  if (!marks) {
+    marks = { canvas: document.createElement('canvas'), key };
+    orbMarks.set(bubble, marks);
+  }
+  marks.key = key;
+  const { canvas } = marks;
+  // Setting the size also clears the canvas and resets its state
+  canvas.width = Math.ceil(bubble.radius * 2 * ORB_MARKS_SCALE);
+  canvas.height = canvas.width;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(ORB_MARKS_SCALE, ORB_MARKS_SCALE);
+  paintOrbMarks(ctx, bubble, bubble.radius, hue);
+  return canvas;
+}
+
+/** Durable orb in frosted glass: a shared glass sprite with the orb's own damage and health on top */
 function drawFrostedOrb(
   ctx: CanvasRenderingContext2D,
   bank: BubbleSpriteBank,
@@ -637,13 +698,17 @@ function drawFrostedOrb(
   r: number,
   liveHue: number
 ): void {
-  const damageTaken = bubble.maxHp - bubble.hp;
-  const damageRatio = damageTaken / Math.max(1, bubble.maxHp);
-
+  const damageRatio = (bubble.maxHp - bubble.hp) / Math.max(1, bubble.maxHp);
   const half = (SPRITE_HALF / SPRITE_RADIUS) * r;
   ctx.globalAlpha = 1 - damageRatio * 0.3;
   ctx.drawImage(bank.frost[getSpectrumStop(liveHue)], -half, -half, half * 2, half * 2);
   ctx.globalAlpha = 1;
+  ctx.drawImage(getOrbMarks(bubble, liveHue), -r, -r, r * 2, r * 2);
+}
+
+function paintOrbMarks(ctx: CanvasRenderingContext2D, bubble: Bubble, r: number, liveHue: number): void {
+  const damageTaken = bubble.maxHp - bubble.hp;
+  const damageRatio = damageTaken / Math.max(1, bubble.maxHp);
 
   // Cracks and a clearing center when damaged
   if (damageTaken > 0) {
@@ -944,15 +1009,10 @@ function drawGlassyBubble(
       const starR = r * (0.16 + bubble.rarity * 0.1) * pulse;
       const sx = -r * 0.36;
       const sy = -r * 0.34;
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.88 * pulse).toFixed(2)})`;
-      ctx.lineWidth = 1.6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(sx - starR, sy);
-      ctx.lineTo(sx + starR, sy);
-      ctx.moveTo(sx, sy - starR);
-      ctx.lineTo(sx, sy + starR);
-      ctx.stroke();
+      const glintHalf = starR * (GLINT_SPRITE_HALF / GLINT_SPRITE_ARM);
+      ctx.globalAlpha = 0.88 * pulse;
+      ctx.drawImage(bank.glint, sx - glintHalf, sy - glintHalf, glintHalf * 2, glintHalf * 2);
+      ctx.globalAlpha = 1;
     }
   }
 
