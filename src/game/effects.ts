@@ -201,6 +201,22 @@ export function spawnPopEffects(
     p.shard = i % 2 === 0;
   }
 
+  spawnPayoutCue(world, x, y, radius, hue, payout, rarity, isCrystal, isBoss, freshMult);
+}
+
+/** Floating "+pops" text */
+export function spawnPayoutCue(
+  world: BubbleWorld,
+  x: number,
+  y: number,
+  radius: number,
+  hue: number,
+  payout: number,
+  rarity: number,
+  isCrystal: boolean,
+  isBoss: boolean,
+  freshMult = 1
+): void {
   const cue = world.cues[world.cueCursor];
   world.cueCursor = (world.cueCursor + 1) % world.cues.length;
   cue.active = true;

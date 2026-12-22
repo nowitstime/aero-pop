@@ -777,7 +777,8 @@ export default function App() {
         soundRef.current?.playEvents(stepRes.soundEvents);
       }
 
-      if (stepRes.poppedCount > 0) {
+      // A boss that gets away can pay without anything popping
+      if (stepRes.poppedCount > 0 || stepRes.valueEarned > 0) {
         saveDirtyRef.current = true;
         progressDirtyRef.current = true;
       }
