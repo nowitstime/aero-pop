@@ -383,7 +383,7 @@ export function createBubble(
     bubble.swayAmp *= 0.4;
   }
   if (hasShell) {
-    bubble.shell = { openAt: 0.36 + rng() * 0.2, phase: 0, openFor: 0 };
+    bubble.shell = { openAt: 0.64 + rng() * 0.12, phase: 0, openFor: 0 };
     // Always gold inside, so the payoff is easy to spot
     bubble.rarity = 0.6;
     bubble.hueStart = 44;

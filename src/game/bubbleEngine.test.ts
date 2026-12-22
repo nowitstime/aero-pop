@@ -1155,7 +1155,7 @@ test('swift and shell bubbles wait for their upgrades, and swift ones outrun the
   const swift = spawned.filter((b) => b.swift);
   const shells = spawned.filter((b) => b.shell);
   assert.ok(swift.length > 60 && swift.length < 220, `${swift.length} swift`);
-  assert.ok(shells.length > 40 && shells.length < 160, `${shells.length} shells`);
+  assert.ok(shells.length > 12 && shells.length < 60, `${shells.length} shells`);
 
   const racer = { ...makeBubble(1, 100, 800), swift: true };
   const plain = makeBubble(2, 300, 800);

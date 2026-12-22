@@ -289,14 +289,14 @@ export function getSwiftSpeed(y: number, worldHeight: number): number {
 
 /** Prism Rarity level that brings the first shell bubbles */
 export const SHELL_UNLOCK_RARITY_LEVEL = 7;
-/** Shell bubbles pop high up, where Fresh Catch pays little, so this has to make up for that too */
+/** Shell bubbles are rare and can't be popped right away, so each one is a treat */
 export const SHELL_VALUE = 5;
 
-/** Share of new bubbles that carry a shell: 3% at Rarity Lv 7 -> 6.6% at Lv 25 */
+/** Share of new bubbles that carry a shell: 1% at Rarity Lv 7 -> 2% at Lv 25 */
 export function getShellSpawnChance(rarityLevel: number): number {
   const lv = Math.max(0, Math.floor(rarityLevel));
   if (lv < SHELL_UNLOCK_RARITY_LEVEL) return 0;
-  return Math.min(0.066, 0.03 + (lv - SHELL_UNLOCK_RARITY_LEVEL) * 0.002);
+  return Math.min(0.02, 0.01 + (lv - SHELL_UNLOCK_RARITY_LEVEL) * 0.00056);
 }
 
 /**
