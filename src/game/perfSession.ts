@@ -7,7 +7,8 @@ import { createWebglProbe, type WebglProbe } from './webglProbe';
 const RECORD_MS = 20_000;
 const WARM_UP_MS = 700;
 const SCENE_MS = 2500;
-const POP_EVERY_MS = 400;
+/** Slow enough for the sky to stay crowded between taps */
+const POP_EVERY_MS = 1200;
 
 export interface PerfSession {
   kind: 'record' | 'test';
@@ -126,9 +127,9 @@ const SCENES: Scene[] = [
 const WEBGL_SCENE = 'WebGL sprites';
 
 export function createSpeedTest(width: number, height: number): SpeedTest {
-  const rng = createSeededRng(5);
+  let rng = createSeededRng(5);
   // About the run Jack reported lag in
-  const world = createInitialWorld(
+  const fullSky = createInitialWorld(
     width,
     height,
     {
@@ -141,7 +142,8 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
     rng
   );
   // Let the sky fill up before the first scene
-  for (let i = 0; i < 1200; i++) stepWorld(world, 1 / 60, rng, false, false);
+  for (let i = 0; i < 1200; i++) stepWorld(fullSky, 1 / 60, rng, false, false);
+  let world = fullSky;
 
   const probe: WebglProbe | null = createWebglProbe();
   const sceneCount = SCENES.length + (probe ? 1 : 0);
@@ -165,6 +167,10 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
       if (sceneStart === 0) {
         sceneStart = now;
         lastNow = now;
+        // Every scene replays the same moments, so only the drawing differs
+        world = structuredClone(fullSky);
+        rng = createSeededRng(9);
+        nextPop = now + WARM_UP_MS / 2;
         setMenusHidden(Boolean(SCENES[sceneIndex]?.hideMenus));
       }
       stepWorld(world, (now - lastNow) / 1000, rng, true, false);
@@ -198,7 +204,7 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
           drawMs: drawDone - simDone,
           presentMs: performance.now() - drawDone,
           bubbles: world.bubbles.length,
-          droplets: 0,
+          droplets: world.droplets.filter((p) => p.active).length,
         });
       }
       if (now - sceneStart < WARM_UP_MS + SCENE_MS) return null;

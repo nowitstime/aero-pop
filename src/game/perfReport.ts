@@ -53,6 +53,8 @@ export function summarizeRun(run: PerfRun): string {
     `present ${spread(samples.map((s) => s.presentMs))}`,
     `wait ${spread(samples.map((s) => s.waitMs))}`,
   ];
+  const mean = (values: number[]) => Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+  parts.push(`${mean(samples.map((s) => s.bubbles))} bubbles, ${mean(samples.map((s) => s.droplets))} droplets`);
   if (screenStart && screenEnd) {
     const refreshes = screenEnd.refreshes - screenStart.refreshes;
     const shown = screenEnd.shown - screenStart.shown;
