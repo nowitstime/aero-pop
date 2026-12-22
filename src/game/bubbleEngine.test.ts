@@ -1100,3 +1100,19 @@ test('A save with Splash in use still loads, with Chain in hand if the player ow
   const without = parseRawSave(JSON.stringify({ ...save, modes: { splash: 1 } }));
   assert.equal(without?.equippedMode, 'tap');
 });
+
+test('Later jumps in a chain pay more than earlier ones', () => {
+  const { world, rng } = createTitanWorld(0);
+  world.upgrades.rarity = 0;
+  world.modes.chain = 5;
+  world.titanTimer = 9999;
+  world.bubbles = [0, 1, 2, 3].map((i) => makeBubble(700 + i, 60 + i * 80, 400, { baseValue: 1000, vy: 0 }));
+  equipMode(world, 'chain');
+  const paid = [popBubbleAt(world, 60, 400, rng).valueEarned];
+  for (let i = 0; i < 120; i++) {
+    const earned = stepWorld(world, 1 / 60, rng, true).valueEarned;
+    if (earned > 0) paid.push(earned);
+  }
+  assert.equal(paid.length, 4);
+  for (let i = 1; i < paid.length; i++) assert.ok(paid[i] > paid[i - 1], paid.join());
+});

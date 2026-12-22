@@ -448,6 +448,14 @@ export function getChainJumpRange(level: number): number {
   return Math.round(210 + (lv - 1) * 11);
 }
 
+/** Extra payout per jump, so the tail of a long chain is worth the most */
+export const CHAIN_BONUS_PER_JUMP = 0.02;
+
+/** What the nth bubble a chain jumps to pays, counting jumps across all forks */
+export function getChainJumpMultiplier(jump: number): number {
+  return 1 + Math.max(0, jump) * CHAIN_BONUS_PER_JUMP;
+}
+
 export function getLevelTarget(level: number): number {
   const safeLevel = Math.max(1, Math.floor(level));
   if (safeLevel === 1) return 15;

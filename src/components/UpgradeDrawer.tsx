@@ -194,7 +194,7 @@ function getModeSubtitle(id: UnlockableModeId, level: number): string {
   const branches = getChainBranches(lv);
   return level === 0
     ? 'Prism light arcs leap bubble-to-bubble'
-    : `${getChainTargets(lv)} hops${branches > 1 ? ` · ${branches} forks` : ''} · jumps across sky`;
+    : `${getChainTargets(lv)} hops${branches > 1 ? ` · ${branches} forks` : ''} · each jump pays more`;
 }
 
 function getPassiveSummary(

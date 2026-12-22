@@ -18,6 +18,7 @@ import {
   getBubbleLiveHue,
   getBubblePayout,
   getChainBranches,
+  getChainJumpMultiplier,
   getChainJumpRange,
   getChainTargets,
   getCrystalHpRange,
@@ -658,7 +659,8 @@ function damageBubbleAtIndex(
   damage: number,
   rng: Rng,
   isManual = true,
-  spikeBonus = 1
+  spikeBonus = 1,
+  chainBonus = 1
 ): {
   bubble: Bubble;
   popped: boolean;
@@ -699,7 +701,9 @@ function damageBubbleAtIndex(
   } else {
     world.recentIncome += basePayout / RECENT_INCOME_SECONDS;
   }
-  const payout = Math.round(basePayout * getIncomeBoost(world));
+  const payout = Math.round(
+    basePayout * getIncomeBoost(world) * (wasBoss ? 1 : chainBonus)
+  );
   world.pops += payout;
   world.totalPopped += payout;
   if (isManual) {
@@ -1112,7 +1116,17 @@ export function stepWorld(
       chainHopped = true;
       soundEvents.push({ type: 'mode', mode: 'chain' });
 
-      const dmgRes = damageBubbleAtIndex(world, bestIdx, hop.damage, rng, true);
+      // Forks share one visited list that starts with the tapped bubble, so this counts every jump
+      const jump = hop.visitedIds.length - 1;
+      const dmgRes = damageBubbleAtIndex(
+        world,
+        bestIdx,
+        hop.damage,
+        rng,
+        true,
+        1,
+        getChainJumpMultiplier(jump)
+      );
       const out = recordPopOutcome(dmgRes, soundEvents, false);
       poppedCount += out.popped;
       crackedCount += out.cracked;
