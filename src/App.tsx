@@ -41,13 +41,8 @@ import {
   type UnlockableModeId,
 } from './game/bubbleEngine';
 import { renderBubbleWorld } from './game/bubbleRenderer';
-import { createFrameClock } from './game/frameClock';
-import {
-  createPlayRecording,
-  createSpeedTest,
-  type PlayRecording,
-  type SpeedTest,
-} from './game/perfSession';
+import { createFrameClock, type FrameClock } from './game/frameClock';
+import { countDroplets, createPlayHistory, createSpeedTest, type SpeedTest } from './game/perfSession';
 import { AeroSoundEngine } from './game/soundEngine';
 import {
   createPwaController,
@@ -106,7 +101,7 @@ export default function App() {
   const [pulseKey, setPulseKey] = useState(0);
   const [muted, setMuted] = useState(loadMuted);
   const [showFps, setShowFps] = useState(loadShowFps);
-  const [perfSession, setPerfSession] = useState<PlayRecording | SpeedTest | null>(null);
+  const [perfSession, setPerfSession] = useState<SpeedTest | null>(null);
   const [perfReport, setPerfReport] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [thanked, setThanked] = useState(loadThanked);
@@ -129,6 +124,8 @@ export default function App() {
   const thanksOpenRef = useRef(thanksOpen);
   thanksOpenRef.current = thanksOpen;
 
+  const [playHistory] = useState(createPlayHistory);
+  const clockRef = useRef<FrameClock | null>(null);
   const perfSessionRef = useRef(perfSession);
   perfSessionRef.current = perfSession;
 
@@ -319,27 +316,30 @@ export default function App() {
     }
   }, []);
 
-  const handleStartPerf = useCallback(
-    (kind: 'record' | 'test') => {
-      const world = worldRef.current;
-      if (!world || gameStateRef.current !== 'paused') return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      setPerfReport(null);
-      setPerfSession(
-        kind === 'record' ? createPlayRecording(world, dpr) : createSpeedTest(world.width, world.height)
-      );
-      handleTogglePause();
-    },
-    [handleTogglePause]
-  );
+  const handleStartSpeedTest = useCallback(() => {
+    const world = worldRef.current;
+    if (!world || gameStateRef.current !== 'paused') return;
+    setPerfReport(null);
+    setPerfSession(createSpeedTest(world.width, world.height));
+    handleTogglePause();
+  }, [handleTogglePause]);
 
-  // Pausing or leaving the game drops an unfinished recording or test
+  const handleShowPlayReport = useCallback(() => {
+    const world = worldRef.current;
+    const clock = clockRef.current;
+    if (!world || !clock) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const panel = `Upgrades panel ${drawerOpenRef.current ? 'open' : 'closed'}`;
+    setPerfReport(`${playHistory.getReport(world, clock, dpr)}\n${panel}`);
+  }, [playHistory]);
+
+  // Pausing or leaving the game drops an unfinished test
   useEffect(() => {
     if (gameState !== 'playing') setPerfSession(null);
   }, [gameState]);
 
   useEffect(() => {
-    if (perfSession?.kind !== 'test') return;
+    if (!perfSession) return;
     return () => perfSession.dispose();
   }, [perfSession]);
 
@@ -528,7 +528,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (isEditableElement(e.target)) return;
-      if (perfSessionRef.current?.kind === 'test') return;
+      if (perfSessionRef.current) return;
 
       const key = e.key;
       if (perfReportRef.current !== null) {
@@ -609,6 +609,8 @@ export default function App() {
     };
 
     const onVisibilityChange = () => {
+      // Both ways, since a few last frames may still come in after hiding
+      playHistory.pause();
       if (document.hidden) {
         onBlurOrHide();
       }
@@ -645,6 +647,7 @@ export default function App() {
     handleUpgradeMode,
     releaseRapid,
     flushSave,
+    playHistory,
   ]);
 
   // Mount isolated Canvas2D simulation loop once (stops cleanly while paused)
@@ -658,6 +661,7 @@ export default function App() {
       () => flushSave()
     );
     if (!clock) return;
+    clockRef.current = clock;
     const { ctx } = clock;
 
     const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -691,7 +695,7 @@ export default function App() {
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
       resizeWorld(world, w, h);
-      if (perfSessionRef.current?.kind === 'test') {
+      if (perfSessionRef.current) {
         perfSessionRef.current.resize(w, h);
       }
       setWorldSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
@@ -759,7 +763,7 @@ export default function App() {
       }
 
       const perf = perfSessionRef.current;
-      if (perf?.kind === 'test') {
+      if (perf) {
         const report = perf.frame(now, clock, dpr);
         if (report) finishPerf(report);
         return;
@@ -821,20 +825,17 @@ export default function App() {
         isPlaying ? pointerPosRef.current : null
       );
 
-      if (perf?.kind === 'record') {
-        const report = perf.add(
-          {
-            at: now,
-            waitMs: workStart - now,
-            simMs: simDone - workStart,
-            drawMs: drawDone - simDone,
-            presentMs: performance.now() - drawDone,
-            bubbles: world.bubbles.length,
-            droplets: world.droplets.filter((p) => p.active).length,
-          },
-          clock
-        );
-        if (report) finishPerf(report);
+      if (isPlaying) {
+        playHistory.add({
+          at: now,
+          waitMs: workStart - now,
+          simMs: simDone - workStart,
+          drawMs: drawDone - simDone,
+          presentMs: performance.now() - drawDone,
+          bubbles: world.bubbles.length,
+          droplets: countDroplets(world),
+          screen: clock.getScreenCounts(),
+        });
       }
 
       metaSyncTimer += Math.min(rawDt, 0.05);
@@ -848,6 +849,7 @@ export default function App() {
       if (looping) return;
       looping = true;
       lastTimestamp = performance.now();
+      playHistory.pause();
       clock.start();
     };
 
@@ -856,6 +858,7 @@ export default function App() {
 
     return () => {
       restartLoopRef.current = null;
+      clockRef.current = null;
       clock.dispose();
       if (saveDirtyRef.current) {
         flushSave(world);
@@ -863,7 +866,7 @@ export default function App() {
       resizeObserver.disconnect();
       reducedMotionQuery.removeEventListener?.('change', onMotionChange);
     };
-  }, [flushSave, releaseRapid]);
+  }, [flushSave, playHistory, releaseRapid]);
 
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -1074,7 +1077,8 @@ export default function App() {
           updateStatus={pwaState.status}
           showFps={showFps}
           onToggleFps={handleToggleFps}
-          onStartPerf={handleStartPerf}
+          onStartSpeedTest={handleStartSpeedTest}
+          onShowPlayReport={handleShowPlayReport}
           onResume={handleTogglePause}
           onReset={handleReset}
           onTitle={handleReturnToTitle}

@@ -10,13 +10,15 @@ export interface FrameSample {
   presentMs: number;
   bubbles: number;
   droplets: number;
+  /** First frame after a pause, so the time before it is not a stutter */
+  afterPause?: boolean;
+  /** Running totals from the clock, null when it cannot know them */
+  screen: ScreenCounts | null;
 }
 
 export interface PerfRun {
   name: string;
   samples: FrameSample[];
-  screenStart: ScreenCounts | null;
-  screenEnd: ScreenCounts | null;
 }
 
 function percentile(sorted: number[], p: number): number {
@@ -34,21 +36,71 @@ function spread(values: number[]): string {
   return `${ms(percentile(sorted, 0.5))}/${ms(percentile(sorted, 0.95))}`;
 }
 
-function getGaps(samples: FrameSample[]): number[] {
-  const gaps: number[] = [];
-  for (let i = 1; i < samples.length; i++) gaps.push(samples[i].at - samples[i - 1].at);
+interface FrameGap {
+  ms: number;
+  before: FrameSample;
+  after: FrameSample;
+}
+
+function getGaps(samples: FrameSample[]): FrameGap[] {
+  const gaps: FrameGap[] = [];
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i].afterPause) continue;
+    gaps.push({ ms: samples[i].at - samples[i - 1].at, before: samples[i - 1], after: samples[i] });
+  }
   return gaps;
 }
 
+function getSeconds(gaps: number[]): number {
+  return gaps.reduce((a, b) => a + b, 0) / 1000;
+}
+
+const WINDOW_MS = 5000;
+
+/** Play cut into stretches of five seconds, leaving out pauses */
+function splitIntoWindows(samples: FrameSample[]): FrameSample[][] {
+  const windows: FrameSample[][] = [];
+  let current: FrameSample[] = [];
+  for (const sample of samples) {
+    if (current.length > 0 && (sample.afterPause || sample.at - current[0].at >= WINDOW_MS)) {
+      windows.push(current);
+      // The new stretch starts where the last one ended, or the gap between them would be lost
+      current = sample.afterPause ? [] : [current[current.length - 1]];
+    }
+    current.push(sample);
+  }
+  if (current.length > 0) windows.push(current);
+  // Too short to give a fair rate
+  return windows.filter((w) => w[w.length - 1].at - w[0].at >= 1000);
+}
+
+function getWindowFps(window: FrameSample[]): number {
+  return ((window.length - 1) * 1000) / (window[window.length - 1].at - window[0].at);
+}
+
+/** Frame rate over time, then the details of the worst stretch */
+export function describePlay(samples: FrameSample[]): string {
+  const windows = splitIntoWindows(samples);
+  if (windows.length === 0) return 'Too little play to report on yet';
+  const worst = windows.reduce((a, b) => (getWindowFps(b) < getWindowFps(a) ? b : a));
+  const rates = windows.map((w) => Math.round(getWindowFps(w)) + (w === worst ? '*' : ''));
+  return [
+    summarizeRun({ name: 'All', samples }),
+    `FPS every 5 s, newest last: ${rates.join(' ')}`,
+    summarizeRun({ name: 'Worst 5 s (*)', samples: worst }),
+    describeStutters(samples),
+  ].join('\n');
+}
+
 export function summarizeRun(run: PerfRun): string {
-  const { samples, screenStart, screenEnd } = run;
+  const { samples } = run;
   if (samples.length < 2) return `${run.name}: too few frames`;
-  const gaps = getGaps(samples);
-  const seconds = (samples[samples.length - 1].at - samples[0].at) / 1000;
+  const gaps = getGaps(samples).map((g) => g.ms);
+  const seconds = getSeconds(gaps);
   if (seconds <= 0) return `${run.name}: too few frames`;
   const parts = [
-    `${run.name}: ${((samples.length - 1) / seconds).toFixed(1)} fps`,
-    `gap ${spread(gaps)} max ${ms(Math.max(...gaps))}`,
+    `${run.name}: ${(gaps.length / seconds).toFixed(1)} fps`,
+    `gap ${spread(gaps)} max ${ms(gaps.reduce((a, b) => Math.max(a, b), 0))}`,
     `sim ${spread(samples.map((s) => s.simMs))}`,
     `draw ${spread(samples.map((s) => s.drawMs))}`,
     `present ${spread(samples.map((s) => s.presentMs))}`,
@@ -56,6 +108,8 @@ export function summarizeRun(run: PerfRun): string {
   ];
   const mean = (values: number[]) => Math.round(values.reduce((a, b) => a + b, 0) / values.length);
   parts.push(`${mean(samples.map((s) => s.bubbles))} bubbles, ${mean(samples.map((s) => s.droplets))} droplets`);
+  const screenStart = samples[0].screen;
+  const screenEnd = samples[samples.length - 1].screen;
   if (screenStart && screenEnd) {
     const refreshes = screenEnd.refreshes - screenStart.refreshes;
     const shown = screenEnd.shown - screenStart.shown;
@@ -76,15 +130,14 @@ export function describeStutters(samples: FrameSample[]): string {
     ['over 50', 50, Infinity],
   ];
   const counts = bands.map(
-    ([label, from, to]) => `${label}: ${gaps.filter((g) => g > from && g <= to).length}`
+    ([label, from, to]) => `${label}: ${gaps.filter((g) => g.ms > from && g.ms <= to).length}`
   );
   const start = samples[0]?.at ?? 0;
-  const slowest = gaps
-    .map((gap, i) => ({ gap, before: samples[i], after: samples[i + 1] }))
-    .sort((a, b) => b.gap - a.gap)
+  const slowest = [...gaps]
+    .sort((a, b) => b.ms - a.ms)
     .slice(0, 12)
     .map(
-      ({ gap, before, after }) =>
+      ({ ms: gap, before, after }) =>
         `  ${((after.at - start) / 1000).toFixed(2)}s gap ${ms(gap)} | frame before: sim ${ms(before.simMs)} draw ${ms(before.drawMs)} present ${ms(before.presentMs)} wait ${ms(before.waitMs)} | bubbles ${before.bubbles} droplets ${before.droplets}`
     );
   return [`Gaps in ms: ${counts.join(', ')}`, 'Slowest:', ...slowest].join('\n');

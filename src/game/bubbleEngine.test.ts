@@ -996,11 +996,9 @@ test('summarizeRun handles zero-duration sample windows without Infinity or NaN'
   const line = summarizeRun({
     name: 'ZeroSpan',
     samples: [
-      { at: 1000, waitMs: 1, simMs: 1, drawMs: 1, presentMs: 1, bubbles: 5, droplets: 2 },
-      { at: 1000, waitMs: 1, simMs: 1, drawMs: 1, presentMs: 1, bubbles: 5, droplets: 2 },
+      { at: 1000, waitMs: 1, simMs: 1, drawMs: 1, presentMs: 1, bubbles: 5, droplets: 2, screen: null },
+      { at: 1000, waitMs: 1, simMs: 1, drawMs: 1, presentMs: 1, bubbles: 5, droplets: 2, screen: null },
     ],
-    screenStart: null,
-    screenEnd: null,
   });
   assert.equal(line, 'ZeroSpan: too few frames');
 });

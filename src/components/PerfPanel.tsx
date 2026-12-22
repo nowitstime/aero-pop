@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { PerfSession } from '../game/perfSession';
+import type { SpeedTest } from '../game/perfSession';
 
-/** Small label while a recording or speed test runs. The speed test also blocks taps on the game. */
-export const PerfStatus: React.FC<{ session: PerfSession }> = ({ session }) => {
+/** Small label while the speed test runs. Also blocks taps on the game. */
+export const PerfStatus: React.FC<{ session: SpeedTest }> = ({ session }) => {
   const textRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
@@ -17,9 +17,7 @@ export const PerfStatus: React.FC<{ session: PerfSession }> = ({ session }) => {
   return (
     <div
       data-testid="perf-status"
-      className={`fixed inset-0 z-50 flex items-end justify-center pb-24 ${
-        session.kind === 'test' ? 'touch-none' : 'pointer-events-none'
-      }`}
+      className="fixed inset-0 z-50 flex touch-none items-end justify-center pb-24"
     >
       <span
         ref={textRef}

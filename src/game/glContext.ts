@@ -175,6 +175,29 @@ function countArcSteps(radius: number, sweep: number): number {
   return Math.max(4, Math.ceil(Math.abs(sweep) / step));
 }
 
+/** Whether a circle stays a circle under this matrix */
+function isEvenlyScaled({ a, b, c, d }: Matrix): boolean {
+  const slack = 1e-4 * (Math.abs(a) + Math.abs(b));
+  return Math.abs(a - d) <= slack && Math.abs(b + c) <= slack;
+}
+
+const circleDirections = new Map<number, Float32Array>();
+
+/** cos and sin of evenly spaced angles, kept because the game draws the same few circle sizes a lot */
+function getCircleDirections(steps: number): Float32Array {
+  let directions = circleDirections.get(steps);
+  if (!directions) {
+    directions = new Float32Array(steps * 2);
+    for (let i = 0; i < steps; i++) {
+      const angle = (i * Math.PI * 2) / steps;
+      directions[i * 2] = Math.cos(angle);
+      directions[i * 2 + 1] = Math.sin(angle);
+    }
+    circleDirections.set(steps, directions);
+  }
+  return directions;
+}
+
 /**
  * Canvas-style drawing on WebGL. Calls only fill one list of triangles; flush() then draws the whole
  * frame in a few batches, where the normal canvas makes the browser process every call separately.
@@ -194,7 +217,7 @@ export class GlContext2D implements DrawContext {
   private readonly stack: State[] = [];
 
   private path: Subpath[] = [];
-  /** Set while the path is exactly one full circle, which has a cheap exact fill */
+  /** Set while the path is exactly one full circle: cheaper to draw, so its points stay out of `path` */
   private pathCircle: Circle | null = null;
 
   private readonly floats = new Float32Array(MAX_VERTICES * STRIDE);
@@ -252,6 +275,11 @@ export class GlContext2D implements DrawContext {
     };
     context.onContextRestored = () => {
       context.lost = false;
+      // These vanished with the old context; deleting them from the new one is an error
+      context.program = null;
+      context.vertexBuffer = null;
+      context.indexBuffer = null;
+      context.atlasTextures = [];
       if (!context.setUp()) {
         context.lost = true;
       }
@@ -567,13 +595,13 @@ export class GlContext2D implements DrawContext {
   }
 
   moveTo(x: number, y: number): void {
-    this.pathCircle = null;
+    this.traceCircle();
     this.path.push({ points: [], closed: false });
     this.addPoint(x, y);
   }
 
   lineTo(x: number, y: number): void {
-    this.pathCircle = null;
+    this.traceCircle();
     this.addPoint(x, y);
   }
 
@@ -583,7 +611,7 @@ export class GlContext2D implements DrawContext {
   }
 
   quadraticCurveTo(cx: number, cy: number, x: number, y: number): void {
-    this.pathCircle = null;
+    this.traceCircle();
     const points = this.path[this.path.length - 1]?.points;
     if (!points || points.length < 2) return;
     const { a, b, c, d, e, f } = this.matrix;
@@ -602,11 +630,22 @@ export class GlContext2D implements DrawContext {
   }
 
   arc(x: number, y: number, radius: number, start: number, end: number): void {
-    const isFirst = this.path.length === 0;
-    this.ellipse(x, y, radius, radius, 0, start, end);
-    if (isFirst && end - start >= Math.PI * 2 - 1e-6) {
+    if (this.path.length === 0 && !this.pathCircle && end - start >= Math.PI * 2 - 1e-6) {
       this.pathCircle = { x, y, r: radius, matrix: this.matrix };
+      return;
     }
+    this.ellipse(x, y, radius, radius, 0, start, end);
+  }
+
+  /** Turns a circle back into ordinary points, for whatever needs those */
+  private traceCircle(): void {
+    const circle = this.pathCircle;
+    if (!circle) return;
+    this.pathCircle = null;
+    const { matrix } = this;
+    this.matrix = circle.matrix;
+    this.ellipse(circle.x, circle.y, circle.r, circle.r, 0, 0, Math.PI * 2);
+    this.matrix = matrix;
   }
 
   ellipse(
@@ -618,7 +657,7 @@ export class GlContext2D implements DrawContext {
     start: number,
     end: number
   ): void {
-    this.pathCircle = null;
+    this.traceCircle();
     const sweep = Math.min(Math.PI * 2, end - start);
     const full = sweep >= Math.PI * 2 - 1e-6;
     const steps = countArcSteps(Math.max(radiusX, radiusY) * matrixScale(this.matrix), sweep);
@@ -817,6 +856,12 @@ export class GlContext2D implements DrawContext {
   stroke(): void {
     const scale = matrixScale(this.matrix);
     const color = packColor(parseColor(String(this.strokeStyle)), this.globalAlpha);
+    const circle = this.pathCircle;
+    if (circle && this.lineDash.length === 0 && isEvenlyScaled(circle.matrix)) {
+      this.strokeCircle(circle, color, scale);
+      return;
+    }
+    this.traceCircle();
     for (const subpath of this.path) {
       if (this.lineDash.length > 0) {
         for (const dash of splitDashes(subpath, this.lineDash, scale)) {
@@ -824,6 +869,33 @@ export class GlContext2D implements DrawContext {
         }
       } else {
         this.strokeLine(subpath, color, scale);
+      }
+    }
+  }
+
+  private strokeCircle({ x, y, r, matrix }: Circle, color: number, scale: number): void {
+    const { a, b, c, d, e, f } = matrix;
+    const circleScale = matrixScale(matrix);
+    const steps = countArcSteps(r * circleScale, Math.PI * 2);
+    if (!this.startShape(this.atlas, (steps + 1) * 2, steps * 6)) return;
+    const directions = getCircleDirections(steps);
+    const reach = (this.lineWidth * scale) / 2;
+    const side = reach + 1;
+    const offset = side / Math.cos(Math.PI / steps) / circleScale;
+    const inner = r - offset;
+    const outer = r + offset;
+    const cx = a * x + c * y + e;
+    const cy = b * x + d * y + f;
+    for (let i = 0; i <= steps; i++) {
+      const at = i === steps ? 0 : i * 2;
+      const dx = a * directions[at] + c * directions[at + 1];
+      const dy = b * directions[at] + d * directions[at + 1];
+      const first = this.vertexCount;
+      this.addShapeVertex(cx + dx * inner, cy + dy * inner, color, 0, side, reach);
+      this.addShapeVertex(cx + dx * outer, cy + dy * outer, color, 0, -side, reach);
+      if (i > 0) {
+        this.addTriangle(first - 2, first - 1, first);
+        this.addTriangle(first, first - 1, first + 1);
       }
     }
   }
@@ -846,6 +918,7 @@ export class GlContext2D implements DrawContext {
       return [dx / length, dy / length];
     };
 
+    let [inX, inY] = direction(closed ? -1 : 0);
     let isFirstRow = true;
     const addRow = (x: number, y: number, nx: number, ny: number, along: number) => {
       const first = this.vertexCount;
@@ -864,8 +937,7 @@ export class GlContext2D implements DrawContext {
       const y = points[at * 2 + 1];
       const isStart = !closed && i === 0;
       const isEnd = !closed && i === count - 1;
-      const [outX, outY] = isEnd ? direction(i - 1) : direction(at);
-      const [inX, inY] = isStart ? [outX, outY] : direction(at - 1);
+      const [outX, outY] = isEnd ? [inX, inY] : direction(at);
       let nx = -(inY + outY);
       let ny = inX + outX;
       const length = Math.hypot(nx, ny);
@@ -881,6 +953,8 @@ export class GlContext2D implements DrawContext {
       if (isStart) addRow(x - outX * cap, y - outY * cap, nx, ny, cap);
       addRow(x, y, nx, ny, 0);
       if (isEnd) addRow(x + outX * cap, y + outY * cap, nx, ny, cap);
+      inX = outX;
+      inY = outY;
     }
   }
 

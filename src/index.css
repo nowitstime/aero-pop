@@ -324,6 +324,11 @@
   animation: mode-hop-nudge 1.6s ease-in-out infinite;
 }
 
+/* The closed upgrades menu stays on the page; don't spend frames animating it unseen */
+[data-open='false'] :is(.mode-icon-rapid, .mode-icon-splash, .mode-icon-chain) {
+  animation: none;
+}
+
 .aero-scroll {
   scrollbar-width: thin;
   scrollbar-color: rgba(14, 122, 196, 0.28) transparent;

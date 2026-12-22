@@ -14,6 +14,9 @@ interface BoostMeterProps {
   paused: boolean;
 }
 
+/** Same pace as the pop counter; the bar glides between updates in CSS */
+const REFRESH_MS = 100;
+
 const LABEL_STYLE: React.CSSProperties = {
   WebkitTextStroke: '2.2px rgba(6, 74, 130, 0.78)',
   paintOrder: 'stroke fill',
@@ -22,7 +25,8 @@ const LABEL_STYLE: React.CSSProperties = {
 
 /**
  * Pop Streak bonus and Bubble Fever meter under the tier bar.
- * Writes to the DOM directly each frame, because both change far more often than React state should.
+ * Writes to the DOM directly, because both change far more often than React state should, and only a
+ * few times a second: every page update costs time the game needs for its own frames.
  */
 export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, showFever, paused }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -31,7 +35,6 @@ export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, sh
   const feverRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
-    let rafId = 0;
     const setText = (el: HTMLElement | null, text: string) => {
       if (el && el.textContent !== text) el.textContent = text;
     };
@@ -43,7 +46,8 @@ export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, sh
       const { streak, fever } = world.upgrades;
       const feverDuration = getFeverSeconds(fever);
       const inFever = world.feverLeft > 0 && feverDuration > 0;
-      root.dataset.fever = inFever ? 'on' : 'off';
+      const feverState = inFever ? 'on' : 'off';
+      if (root.dataset.fever !== feverState) root.dataset.fever = feverState;
 
       const fill = inFever
         ? world.feverLeft / feverDuration
@@ -59,12 +63,8 @@ export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, sh
     };
     sync();
     if (paused) return;
-    const frame = () => {
-      rafId = window.requestAnimationFrame(frame);
-      sync();
-    };
-    rafId = window.requestAnimationFrame(frame);
-    return () => window.cancelAnimationFrame(rafId);
+    const intervalId = window.setInterval(sync, REFRESH_MS);
+    return () => window.clearInterval(intervalId);
   }, [worldRef, paused]);
 
   return (
@@ -79,20 +79,20 @@ export const BoostMeter: React.FC<BoostMeterProps> = ({ worldRef, showStreak, sh
           <div className="aero-meter-shell h-2.5 w-20 overflow-hidden rounded-full p-[1.5px]">
             <div
               ref={fillRef}
-              className="fever-meter-fill h-full w-full rounded-full"
+              className="fever-meter-fill h-full w-full rounded-full will-change-transform transition-transform duration-100 ease-linear"
               style={{ transform: 'scaleX(0)' }}
             />
           </div>
           <span
             ref={feverRef}
-            className="group-data-[fever=on]:text-[#ffe9a3]"
+            className="will-change-transform group-data-[fever=on]:text-[#ffe9a3]"
             style={LABEL_STYLE}
           >
             Fever
           </span>
         </>
       )}
-      {showStreak && <span ref={streakRef} data-testid="streak-label" style={LABEL_STYLE} />}
+      {showStreak && <span ref={streakRef} data-testid="streak-label" className="will-change-transform" style={LABEL_STYLE} />}
     </div>
   );
 };

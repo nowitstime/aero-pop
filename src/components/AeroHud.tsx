@@ -43,9 +43,10 @@ export const AeroHud: React.FC<AeroHudProps> = ({
             data-progress={pct}
           >
             <div className="flex items-baseline gap-2">
+              {/* Own layer: it changes constantly and must not repaint the rest */}
               <span
                 data-testid="pop-count"
-                className="font-display text-4xl sm:text-5xl font-bold leading-none text-white tabular-nums tracking-tight"
+                className="will-change-transform font-display text-4xl sm:text-5xl font-bold leading-none text-white tabular-nums tracking-tight"
                 style={{
                   WebkitTextStroke: '1.5px rgba(8, 84, 146, 0.54)',
                   paintOrder: 'stroke fill',

@@ -8,7 +8,8 @@ interface AeroPauseModalProps {
   updateStatus: PwaUpdateStatus;
   showFps: boolean;
   onToggleFps: () => void;
-  onStartPerf: (kind: 'record' | 'test') => void;
+  onStartSpeedTest: () => void;
+  onShowPlayReport: () => void;
   onResume: () => void;
   onReset: () => void;
   onTitle: () => void;
@@ -37,7 +38,8 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
   updateStatus,
   showFps,
   onToggleFps,
-  onStartPerf,
+  onStartSpeedTest,
+  onShowPlayReport,
   onResume,
   onReset,
   onTitle,
@@ -45,6 +47,7 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
   onApplyUpdate,
 }) => {
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [showDevTools, setShowDevTools] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const resumeBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -176,54 +179,23 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
               Title Screen
             </button>
           </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={showFps}
-            data-testid="fps-toggle"
-            onClick={onToggleFps}
-            className="flex w-full cursor-pointer items-center justify-between rounded-full px-4 py-2.5 text-sm font-semibold text-[#064a7d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
-          >
-            Frame rate counter
-            <span
-              aria-hidden="true"
-              className={`flex h-6 w-11 items-center rounded-full p-0.5 transition-colors ${
-                showFps ? 'bg-[#0e8fdc]' : 'bg-[#064a7d]/25'
-              }`}
-            >
-              <span
-                className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-                  showFps ? 'translate-x-5' : ''
-                }`}
-              />
-            </span>
-          </button>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              data-testid="perf-test"
-              onClick={() => onStartPerf('test')}
-              className="aero-btn-glass cursor-pointer rounded-full py-2 px-3 text-xs font-semibold text-[#064a7d] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
-            >
-              Speed test
-            </button>
-            <button
-              type="button"
-              data-testid="perf-record"
-              onClick={() => onStartPerf('record')}
-              className="aero-btn-glass cursor-pointer rounded-full py-2 px-3 text-xs font-semibold text-[#064a7d] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
-            >
-              Record 20 s
-            </button>
-          </div>
         </div>
 
         <div className="mt-5 flex items-center justify-between gap-2 border-t border-white/60 pt-3.5 text-[11px] font-medium text-[#1b6594]">
-          <span className="font-mono tabular-nums opacity-85" data-testid="build-id">
-            Build {buildId}
-          </span>
+          <div className="flex items-center gap-1">
+            <span className="font-mono tabular-nums opacity-85" data-testid="build-id">
+              Build {buildId}
+            </span>
+            <button
+              type="button"
+              data-testid="dev-toggle"
+              aria-expanded={showDevTools}
+              onClick={() => setShowDevTools((shown) => !shown)}
+              className="cursor-pointer rounded px-2.5 py-2 opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
+            >
+              Dev
+            </button>
+          </div>
           {updateStatus !== 'unsupported' && (
             <button
               type="button"
@@ -248,6 +220,52 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
             </button>
           )}
         </div>
+
+        {showDevTools && (
+          <div className="mt-2 space-y-2.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showFps}
+              data-testid="fps-toggle"
+              onClick={onToggleFps}
+              className="flex w-full cursor-pointer items-center justify-between rounded-full px-4 py-2.5 text-sm font-semibold text-[#064a7d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
+            >
+              Frame rate counter
+              <span
+                aria-hidden="true"
+                className={`flex h-6 w-11 items-center rounded-full p-0.5 transition-colors ${
+                  showFps ? 'bg-[#0e8fdc]' : 'bg-[#064a7d]/25'
+                }`}
+              >
+                <span
+                  className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                    showFps ? 'translate-x-5' : ''
+                  }`}
+                />
+              </span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                data-testid="perf-test"
+                onClick={onStartSpeedTest}
+                className="aero-btn-glass cursor-pointer rounded-full py-2 px-3 text-xs font-semibold text-[#064a7d] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
+              >
+                Speed test
+              </button>
+              <button
+                type="button"
+                data-testid="perf-record"
+                onClick={onShowPlayReport}
+                className="aero-btn-glass cursor-pointer rounded-full py-2 px-3 text-xs font-semibold text-[#064a7d] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
+              >
+                Last 2 min report
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -7,31 +7,20 @@ import {
   type Rng,
 } from './bubbleEngine';
 import { renderBubbleWorld } from './bubbleRenderer';
-import type { FrameClock, ScreenCounts } from './frameClock';
-import { describeStutters, summarizeRun, type FrameSample, type PerfRun } from './perfReport';
+import type { FrameClock } from './frameClock';
+import { describePlay, summarizeRun, type FrameSample, type PerfRun } from './perfReport';
 
-const RECORD_MS = 20_000;
+/** Two minutes at 120 frames a second */
+const HISTORY_FRAMES = 14_400;
 const WARM_UP_MS = 700;
 const SCENE_MS = 2500;
 /** Slow enough for the sky to stay crowded between taps */
 const POP_EVERY_MS = 1200;
 
-export interface PerfSession {
-  kind: 'record' | 'test';
+/** Plays a fixed late-game scene, drawn in different ways, without touching the real game */
+export interface SpeedTest {
   /** Label for the person while it runs */
   getStatus(): string;
-}
-
-/** Collects the frames of normal play for a while */
-export interface PlayRecording extends PerfSession {
-  kind: 'record';
-  /** Returns the report once enough has been recorded */
-  add(sample: FrameSample, clock: FrameClock): string | null;
-}
-
-/** Plays a fixed late-game scene, drawn in different ways, without touching the real game */
-export interface SpeedTest extends PerfSession {
-  kind: 'test';
   /** Draws the next frame; returns the report after the last scene */
   frame(now: number, clock: FrameClock, dpr: number): string | null;
   resize(width: number, height: number): void;
@@ -49,32 +38,73 @@ function describeDevice(clock: FrameClock, width: number, height: number, dpr: n
   ].join('\n');
 }
 
-export function createPlayRecording(world: BubbleWorld, dpr: number): PlayRecording {
-  const samples: FrameSample[] = [];
-  let startedAt = 0;
-  let lastAt = 0;
-  let screenStart: ScreenCounts | null = null;
+const HISTORY_FIELDS = 10;
+
+/** The last stretch of normal play, always kept so a report can be made right after a stutter */
+export interface PlayHistory {
+  add(sample: FrameSample): void;
+  /** Call when frames stop on purpose, so the wait does not count as a stutter */
+  pause(): void;
+  getReport(world: BubbleWorld, clock: FrameClock, dpr: number): string;
+}
+
+export function createPlayHistory(): PlayHistory {
+  // One fixed block of numbers: keeping objects for every frame would itself cause stutters
+  const values = new Float64Array(HISTORY_FRAMES * HISTORY_FIELDS);
+  let count = 0;
+  let afterPause = true;
+
+  const read = (index: number): FrameSample => {
+    const i = (index % HISTORY_FRAMES) * HISTORY_FIELDS;
+    const refreshes = values[i + 8];
+    return {
+      at: values[i],
+      waitMs: values[i + 1],
+      simMs: values[i + 2],
+      drawMs: values[i + 3],
+      presentMs: values[i + 4],
+      bubbles: values[i + 5],
+      droplets: values[i + 6],
+      afterPause: values[i + 7] === 1,
+      screen: refreshes < 0 ? null : { refreshes, shown: values[i + 9] },
+    };
+  };
+
   return {
-    kind: 'record',
-    getStatus: () =>
-      `Recording · ${Math.max(0, Math.ceil((RECORD_MS - (lastAt - startedAt)) / 1000))} s left · keep playing`,
-    add(sample, clock) {
-      if (samples.length === 0) {
-        startedAt = sample.at;
-        screenStart = clock.getScreenCounts();
-      }
-      lastAt = sample.at;
-      samples.push(sample);
-      if (sample.at - startedAt < RECORD_MS) return null;
-      const run: PerfRun = { name: 'Play', samples, screenStart, screenEnd: clock.getScreenCounts() };
+    add(sample) {
+      const i = (count % HISTORY_FRAMES) * HISTORY_FIELDS;
+      values[i] = sample.at;
+      values[i + 1] = sample.waitMs;
+      values[i + 2] = sample.simMs;
+      values[i + 3] = sample.drawMs;
+      values[i + 4] = sample.presentMs;
+      values[i + 5] = sample.bubbles;
+      values[i + 6] = sample.droplets;
+      values[i + 7] = afterPause ? 1 : 0;
+      values[i + 8] = sample.screen ? sample.screen.refreshes : -1;
+      values[i + 9] = sample.screen ? sample.screen.shown : -1;
+      afterPause = false;
+      count += 1;
+    },
+    pause() {
+      afterPause = true;
+    },
+    getReport(world, clock, dpr) {
+      const samples: FrameSample[] = [];
+      for (let i = Math.max(0, count - HISTORY_FRAMES); i < count; i++) samples.push(read(i));
       return [
-        'Aero Pop play recording',
+        'Aero Pop report of the last 2 minutes of play',
         describeDevice(clock, world.width, world.height, dpr),
-        summarizeRun(run),
-        describeStutters(samples),
+        describePlay(samples),
       ].join('\n');
     },
   };
+}
+
+export function countDroplets(world: BubbleWorld): number {
+  let active = 0;
+  for (const droplet of world.droplets) if (droplet.active) active += 1;
+  return active;
 }
 
 /** Repeatable random numbers, so every phone and every scene gets the same bubbles */
@@ -156,14 +186,12 @@ export function createSpeedTest(initialWidth: number, initialHeight: number): Sp
   let lastNow = 0;
   let nextPop = 0;
   let samples: FrameSample[] = [];
-  let screenStart: ScreenCounts | null = null;
 
   const setMenusHidden = (hidden: boolean) => {
     document.body.classList.toggle('perf-hide-menus', hidden);
   };
 
   return {
-    kind: 'test',
     getStatus: () =>
       warmupLeft > 0
         ? 'Speed test · preparing…'
@@ -209,7 +237,6 @@ export function createSpeedTest(initialWidth: number, initialHeight: number): Sp
       clock.present();
 
       if (now - sceneStart >= WARM_UP_MS) {
-        if (samples.length === 0) screenStart = clock.getScreenCounts();
         samples.push({
           at: now,
           waitMs: start - now,
@@ -217,18 +244,14 @@ export function createSpeedTest(initialWidth: number, initialHeight: number): Sp
           drawMs: drawDone - simDone,
           presentMs: performance.now() - drawDone,
           bubbles: world.bubbles.length,
-          droplets: world.droplets.filter((p) => p.active).length,
+          droplets: countDroplets(world),
+          screen: clock.getScreenCounts(),
         });
       }
       if (now - sceneStart < WARM_UP_MS + SCENE_MS) return null;
 
       reports.push(
-        summarizeRun({
-          name: scene.name,
-          samples,
-          screenStart,
-          screenEnd: clock.getScreenCounts(),
-        })
+        summarizeRun({ name: scene.name, samples })
       );
       sceneIndex += 1;
       sceneStart = 0;

@@ -648,13 +648,26 @@ const ownedLabels = new WeakMap<object, Label>();
 /** Labels whose text never changes, by text */
 const fixedLabels = new Map<string, Label>();
 
+/**
+ * Pictures repainted per frame. A chain of pops can ask for dozens at once, which would make that one
+ * frame late, so the rest wait for the next frames, a few thousandths of a second later.
+ */
+const LABEL_PAINTS_PER_FRAME = 3;
+const ORB_PAINTS_PER_FRAME = 3;
+let labelPaintsLeft = LABEL_PAINTS_PER_FRAME;
+let orbPaintsLeft = ORB_PAINTS_PER_FRAME;
+
+/** Null while a new label waits its turn; with `keepOld` the owner's previous one stays up instead */
 function getLabel(
   owner: object | string,
   key: string,
-  prepare: (ctx: CanvasRenderingContext2D) => LabelPainting
+  prepare: (ctx: CanvasRenderingContext2D) => LabelPainting,
+  keepOld = false
 ): Label | null {
   let label = typeof owner === 'string' ? fixedLabels.get(owner) : ownedLabels.get(owner);
   if (label?.key === key) return label;
+  if (labelPaintsLeft <= 0) return keepOld && label ? label : null;
+  labelPaintsLeft -= 1;
   if (!label) {
     const ctx = createLabelContext();
     if (!ctx) return null;
@@ -907,6 +920,8 @@ function getOrbMarks(bubble: Bubble, liveHue: number): HTMLCanvasElement | null 
   const key = `${bubble.hp}|${bubble.maxHp}|${bubble.radius}|${hue}`;
   let marks = orbMarks.get(bubble);
   if (marks?.key === key) return marks.ctx.canvas;
+  if (orbPaintsLeft <= 0) return marks ? marks.ctx.canvas : null;
+  orbPaintsLeft -= 1;
   if (!marks) {
     const ctx = createLabelContext();
     if (!ctx) return null;
@@ -1130,7 +1145,7 @@ function drawBossOverlay(
       height: fontSize + 12,
       paint: () => drawHpBadge(labelCtx, String(bubble.hp), 0, badgeSize, true),
     };
-  });
+  }, true);
   if (badge) drawLabel(ctx, badge, 0, r * 1.22);
 }
 
@@ -1620,6 +1635,8 @@ export function renderBubbleWorld(
   options: RenderOptions
 ): void {
   const bank = getSpriteBank();
+  labelPaintsLeft = LABEL_PAINTS_PER_FRAME;
+  orbPaintsLeft = ORB_PAINTS_PER_FRAME;
   ctx.clearRect(0, 0, world.width, world.height);
 
   const shaking = !options.reducedMotion && world.shakeIntensity > 0.08;
