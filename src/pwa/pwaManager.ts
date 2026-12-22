@@ -9,6 +9,8 @@ export type PwaUpdateStatus =
 export interface PwaStateSnapshot {
   status: PwaUpdateStatus;
   canInstall: boolean;
+  /** Running as the installed app, or installed from this page */
+  installed: boolean;
 }
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -112,7 +114,7 @@ export function createPwaController(options: PwaControllerOptions = {}): PwaCont
 
   let status: PwaUpdateStatus = enableServiceWorker && swContainer ? 'idle' : 'unsupported';
   let deferredPrompt: BeforeInstallPromptEvent | null = null;
-  let isStandalone = Boolean(win?.matchMedia?.('(display-mode: standalone)').matches);
+  let installed = Boolean(win?.matchMedia?.('(display-mode: standalone)').matches);
   let registration: SwRegistrationLike | null = null;
   let trackedInstalling: SwWorkerLike | null = null;
   let disposed = false;
@@ -123,7 +125,8 @@ export function createPwaController(options: PwaControllerOptions = {}): PwaCont
 
   const getState = (): PwaStateSnapshot => ({
     status,
-    canInstall: deferredPrompt !== null && !isStandalone,
+    canInstall: deferredPrompt !== null && !installed,
+    installed,
   });
 
   const emit = () => {
@@ -273,7 +276,7 @@ export function createPwaController(options: PwaControllerOptions = {}): PwaCont
 
   const onAppInstalled: EventListener = () => {
     deferredPrompt = null;
-    isStandalone = true;
+    installed = true;
     emit();
   };
 
@@ -301,7 +304,12 @@ export function createPwaController(options: PwaControllerOptions = {}): PwaCont
     try {
       await promptEvent.prompt();
       const choice = await promptEvent.userChoice;
-      return choice.outcome === 'accepted';
+      const accepted = choice.outcome === 'accepted';
+      if (accepted) {
+        installed = true;
+        emit();
+      }
+      return accepted;
     } catch {
       return false;
     }

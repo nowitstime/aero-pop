@@ -117,6 +117,7 @@ export default function App() {
   const [pwaState, setPwaState] = useState<PwaStateSnapshot>({
     status: 'idle',
     canInstall: false,
+    installed: false,
   });
 
   const gameStateRef = useRef<GameState>(gameState);
@@ -547,7 +548,7 @@ export default function App() {
       soundRef.current?.unlock();
 
       if (gameStateRef.current === 'title' && (key === 'Enter' || key === ' ')) {
-        // Let a focused button (Install App, Play) handle its own key press
+        // Let a focused button (Install, Play) handle its own key press
         if (e.target instanceof Element && e.target.closest('button')) return;
         e.preventDefault();
         handleStart();
@@ -1023,6 +1024,7 @@ export default function App() {
       {gameState === 'title' && (
         <AeroTitleOverlay
           savedPopped={progress.totalPopped}
+          installed={pwaState.installed}
           canInstall={pwaState.canInstall}
           onStart={handleStart}
           onInstall={handleInstallApp}

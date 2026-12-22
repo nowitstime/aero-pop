@@ -154,7 +154,7 @@ function createMockHarness(opts?: { hasController?: boolean; standalone?: boolea
     emitControllerChange() {
       swEmitter.emit('controllerchange');
     },
-    emitBeforeInstallPrompt() {
+    emitBeforeInstallPrompt(outcome: 'accepted' | 'dismissed' = 'accepted') {
       let prevented = false;
       let prompted = false;
       const ev = {
@@ -165,7 +165,7 @@ function createMockHarness(opts?: { hasController?: boolean; standalone?: boolea
         prompt: async () => {
           prompted = true;
         },
-        userChoice: Promise.resolve({ outcome: 'accepted' as const, platform: 'web' }),
+        userChoice: Promise.resolve({ outcome, platform: 'web' }),
       };
       winEmitter.emit('beforeinstallprompt', ev as unknown as Event);
       return {
@@ -300,6 +300,7 @@ test('handles beforeinstallprompt and manual checkForUpdates', async () => {
   assert.equal(accepted, true);
   assert.equal(installEv.wasPrompted(), true);
   assert.equal(ctrl.getState().canInstall, false);
+  assert.equal(ctrl.getState().installed, true);
 
   // Manual check reports up-to-date
   const res1 = await ctrl.checkForUpdates();
@@ -311,4 +312,22 @@ test('handles beforeinstallprompt and manual checkForUpdates', async () => {
   assert.equal(res2, 'update-ready');
 
   ctrl.cleanup();
+});
+
+test('knows when the game is already installed, and when an install was turned down', async () => {
+  const app = createMockHarness({ standalone: true });
+  const appCtrl = createPwaController({ serviceWorker: null, win: app.win, doc: app.doc });
+  assert.equal(appCtrl.getState().installed, true);
+  appCtrl.cleanup();
+
+  const tab = createMockHarness();
+  const tabCtrl = createPwaController({ serviceWorker: null, win: tab.win, doc: tab.doc });
+  tab.emitBeforeInstallPrompt('dismissed');
+  assert.equal(await tabCtrl.promptInstall(), false);
+  assert.deepEqual(tabCtrl.getState(), {
+    status: 'unsupported',
+    canInstall: false,
+    installed: false,
+  });
+  tabCtrl.cleanup();
 });
