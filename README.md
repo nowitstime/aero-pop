@@ -16,5 +16,6 @@ npm run dev
 - `npm run dev` — Start the Vite dev server on port 3000
 - `npm run lint` — Type-check with TypeScript (`tsc --noEmit`)
 - `npm test` — Run unit tests for the simulation engine
+- `npm run playtest -- titan` — Compare ways of fighting Titans, the slow bosses built for Rapid
 - `npm run build` — Build the production bundle to `dist/`
 - `npm run preview` — Preview the production build locally

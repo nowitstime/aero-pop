@@ -35,14 +35,19 @@ import {
   getSplashMaxHits,
   getSplashRadius,
   getTargetBubbleCount,
+  getTitanHp,
+  getTitanPayoutSeconds,
   getUpgradeCost,
   hasSplashEcho,
   isBossUnlocked,
+  isTitanUnlocked,
   isUpgradeMaxed,
   MODE_CONFIGS,
   PASSIVE_UPGRADE_CONFIGS,
   rollBubbleSpectrum,
   SPIKE_TIP_COUNT,
+  TITAN_CROSSING_SECONDS,
+  TITAN_SPAWN_INTERVAL,
 } from './balance';
 import {
   createEmptyArc,
@@ -375,6 +380,21 @@ export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bu
   };
 }
 
+/**
+ * Spawns a Titan: looks like the regular boss, but crawls upward with a health pool
+ * so deep that only sustained Rapid fire wears it down before it drifts away.
+ */
+export function createTitanBubble(world: BubbleWorld, rng: Rng = Math.random): Bubble {
+  const titan = createBossBubble(world, rng);
+  titan.maxHp = getTitanHp(world.upgrades.power, world.upgrades.rarity);
+  titan.hp = titan.maxHp;
+  titan.baseValue *= 8;
+  titan.vy = (world.height + titan.radius * 2) / TITAN_CROSSING_SECONDS;
+  titan.swaySpeed *= 0.5;
+  titan.titan = { arrivalIncome: world.recentIncome };
+  return titan;
+}
+
 function seedInitialBubbles(world: BubbleWorld, rng: Rng): void {
   const targetCount = getTargetBubbleCount(world.width, world.height, world.upgrades.flow);
   const initialSeedCount = Math.max(4, Math.min(36, Math.floor(targetCount * 0.72)));
@@ -431,6 +451,7 @@ export function createInitialWorld(
     time: 0,
     spawnTimer: 0.4,
     bossTimer: 26,
+    titanTimer: 40,
     hitStopTimer: 0,
     shakeIntensity: 0,
     pops,
@@ -591,7 +612,13 @@ function damageBubbleAtIndex(
   world.bubbles.splice(index, 1);
   const freshMult = getFreshCatchMultiplier(bubble.y, world.height, world.upgrades.fresh, isManual);
   let basePayout = getBubblePayout(bubble, world.upgrades.value, freshMult);
-  if (wasBoss) {
+  if (bubble.titan) {
+    const income = Math.max(world.recentIncome, bubble.titan.arrivalIncome);
+    basePayout = Math.max(
+      basePayout,
+      Math.round(income * getTitanPayoutSeconds(world.upgrades.bounty))
+    );
+  } else if (wasBoss) {
     // Tougher bosses pay proportionally more, so long fights are worth it
     const toughness = Math.max(1, bubble.maxHp / getBossHp(world.upgrades.power, world.upgrades.rarity));
     const bounty = world.recentIncome * getBossBountySeconds(world.upgrades.bounty) * toughness;
@@ -648,13 +675,15 @@ function findNearestBubbleInRadius(
   x: number,
   y: number,
   reach: number,
-  excludeIds?: number[]
+  excludeIds?: number[],
+  bossOnly = false
 ): number {
   let bestIdx = -1;
   let bestDistSq = Infinity;
   for (let i = 0; i < world.bubbles.length; i++) {
     const b = world.bubbles[i];
     if (excludeIds && excludeIds.includes(b.id)) continue;
+    if (bossOnly && b.kind !== 'boss') continue;
     if (!isBubbleInView(world, b)) continue;
     const dx = b.x - x;
     const dy = b.y - y;
@@ -760,7 +789,9 @@ function fireRapidVolley(
     if (shot === 0 && initialTargetIdx !== undefined && initialTargetIdx >= 0) {
       targetIdx = initialTargetIdx;
     } else {
-      targetIdx = findNearestBubbleInRadius(world, x, y, reach, chosenIds);
+      // The first beam stays locked on a boss in reach, even when bubbles drift in between
+      if (shot === 0) targetIdx = findNearestBubbleInRadius(world, x, y, reach, undefined, true);
+      if (targetIdx === -1) targetIdx = findNearestBubbleInRadius(world, x, y, reach, chosenIds);
       if (targetIdx === -1 && chosenIds.length > 0) {
         targetIdx = findNearestBubbleInRadius(world, x, y, reach);
       }
@@ -1043,10 +1074,12 @@ export function stepWorld(
   const swayScale = reducedMotion ? 0.25 : 1;
   const spikeDamage = getSpikeDamage(world.upgrades.pins, world.upgrades.power);
   let hasActiveBoss = false;
+  let hasActiveTitan = false;
 
   for (let i = world.bubbles.length - 1; i >= 0; i--) {
     const b = world.bubbles[i];
-    if (b.kind === 'boss') hasActiveBoss = true;
+    if (b.titan) hasActiveTitan = true;
+    else if (b.kind === 'boss') hasActiveBoss = true;
     b.age += simDt;
 
     // Bubbles ALWAYS rise continuously upward (never reversed downward by spikes!)
@@ -1150,6 +1183,20 @@ export function stepWorld(
       soundEvents.push({ type: 'bossArrival' });
       const baseInterval = getBossSpawnInterval(world.upgrades.rarity);
       world.bossTimer = baseInterval * (0.85 + rng() * 0.3);
+    }
+  }
+
+  if (
+    enableActivePlay &&
+    isTitanUnlocked(world.upgrades.rarity, world.modes.rapid) &&
+    !hasActiveTitan
+  ) {
+    world.titanTimer -= dt;
+    if (world.titanTimer <= 0) {
+      world.bubbles.push(createTitanBubble(world, rng));
+      bossSpawned = true;
+      soundEvents.push({ type: 'bossArrival' });
+      world.titanTimer = TITAN_SPAWN_INTERVAL * (0.85 + rng() * 0.3);
     }
   }
 
@@ -1473,6 +1520,7 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.equippedMode = 'tap';
   world.spawnTimer = 0.4;
   world.bossTimer = 26;
+  world.titanTimer = 40;
   world.hitStopTimer = 0;
   world.shakeIntensity = 0;
   world.rapid.held = false;

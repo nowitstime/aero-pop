@@ -277,6 +277,35 @@ export function getBossHp(powerLevel: number, rarityLevel: number): number {
   return Math.max(13, Math.round(dmg * (8.5 + rarityFactor * 1.5)));
 }
 
+export const TITAN_UNLOCK_RARITY_LEVEL = 8;
+/** Seconds a Titan takes to drift up the whole screen, whatever the screen size */
+export const TITAN_CROSSING_SECONDS = 70;
+/** Seconds between one Titan leaving or shattering and the next arriving */
+export const TITAN_SPAWN_INTERVAL = 80;
+
+/** Titans only appear for players who own Rapid, the style that can wear them down */
+export function isTitanUnlocked(rarityLevel: number, rapidLevel: number): boolean {
+  return rarityLevel >= TITAN_UNLOCK_RARITY_LEVEL && rapidLevel >= 1;
+}
+
+/**
+ * Hits needed to shatter a Titan: 100 at Rarity Lv 8 -> 483 at Lv 25.
+ * Grows with Rapid's fire rate at similar spending, so one steady hold takes about 20-30s.
+ */
+export function getTitanHits(rarityLevel: number): number {
+  const past = Math.max(0, Math.floor(rarityLevel) - TITAN_UNLOCK_RARITY_LEVEL);
+  return Math.round(100 + past * 14 + past * past * 0.5);
+}
+
+export function getTitanHp(powerLevel: number, rarityLevel: number): number {
+  return getPopDamage(powerLevel) * getTitanHits(rarityLevel);
+}
+
+/** A Titan pays at least this many seconds of recent income: 25 with no Boss Bounty -> 55 at Lv 20 */
+export function getTitanPayoutSeconds(bountyLevel: number): number {
+  return 25 + getBossBountySeconds(bountyLevel) * 1.5;
+}
+
 export function getBossBaseValue(rarityLevel: number, powerLevel: number): number {
   const rar = Math.max(BOSS_UNLOCK_RARITY_LEVEL, Math.floor(rarityLevel));
   const pow = Math.max(0, Math.floor(powerLevel));
