@@ -342,8 +342,11 @@ export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bu
   const isCompact = world.width < 640;
   const radius = isCompact ? 23 + rng() * 5 : 26 + rng() * 6;
   const margin = radius + 28;
-  const usableWidth = Math.max(40, world.width - margin * 2);
-  const baseX = margin + rng() * usableWidth;
+  const swayAmp = 16 + rng() * 8;
+  // Rise clear of the Upgrades button, which floats over the right edge
+  const buttonWidth = isCompact ? 190 : 205;
+  const maxX = Math.max(margin + 20, world.width - buttonWidth - radius - swayAmp);
+  const baseX = margin + rng() * (maxX - margin);
 
   const maxHp = getBossHp(world.upgrades.power, world.upgrades.rarity);
   const baseValue = getBossBaseValue(world.upgrades.rarity, world.upgrades.power);
@@ -361,7 +364,7 @@ export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bu
     vx: 0,
     vy,
     pinImmuneTimer: 0,
-    swayAmp: 16 + rng() * 8,
+    swayAmp,
     swaySpeed: 0.6 + rng() * 0.25,
     swayPhase: rng() * Math.PI * 2,
     wobbleSpeed: 2.1,
@@ -873,7 +876,8 @@ function fireRapidVolley(
     // A direct tap between volleys is a bonus shot and leaves the auto-fire timer alone
     if (!directTapOnly) {
       const rate = getRapidFireRate(world.modes.rapid);
-      world.rapid.cooldown = 1 / Math.max(0.5, rate);
+      // Keep any overshoot from the last frame, so the fire rate doesn't round down to whole frames
+      world.rapid.cooldown = Math.min(0, world.rapid.cooldown) + 1 / Math.max(0.5, rate);
     }
     world.rapid.fireFlash = 1;
     soundEvents.push({ type: 'mode', mode: 'rapid' });
@@ -995,12 +999,12 @@ export function stepWorld(
 
   // 1. Rapid sweeping aura auto-locks & zaps nearest bubble(s) inside reach
   if (world.rapid.cooldown > 0) {
-    world.rapid.cooldown = Math.max(0, world.rapid.cooldown - dt);
+    world.rapid.cooldown -= dt;
   }
   if (world.rapid.fireFlash > 0) {
     world.rapid.fireFlash = Math.max(0, world.rapid.fireFlash - dt * 6.5);
   }
-  if (
+  while (
     enableActivePlay &&
     world.equippedMode === 'rapid' &&
     world.modes.rapid > 0 &&
@@ -1008,19 +1012,20 @@ export function stepWorld(
     world.rapid.cooldown <= 0
   ) {
     const volley = fireRapidVolley(world, world.rapid.x, world.rapid.y, rng);
-    if (volley.fired) {
-      const rate = Math.max(0.5, getRapidFireRate(world.modes.rapid));
-      registerHit(world, Math.min(1, RAPID_STREAK_HITS_PER_SECOND / rate), soundEvents);
-      rapidFired = true;
-      poppedCount += volley.poppedCount;
-      crackedCount += volley.crackedCount;
-      valueEarned += volley.valueEarned;
-      if (volley.crystalShattered) crystalShattered = true;
-      if (volley.bossShattered) bossShattered = true;
-      if (volley.highestRarity > highestRarity) highestRarity = volley.highestRarity;
-      soundEvents.push(...volley.soundEvents);
-    }
+    if (!volley.fired) break;
+    const rate = Math.max(0.5, getRapidFireRate(world.modes.rapid));
+    registerHit(world, Math.min(1, RAPID_STREAK_HITS_PER_SECOND / rate), soundEvents);
+    rapidFired = true;
+    poppedCount += volley.poppedCount;
+    crackedCount += volley.crackedCount;
+    valueEarned += volley.valueEarned;
+    if (volley.crystalShattered) crystalShattered = true;
+    if (volley.bossShattered) bossShattered = true;
+    if (volley.highestRarity > highestRarity) highestRarity = volley.highestRarity;
+    soundEvents.push(...volley.soundEvents);
   }
+  // Waiting with nothing to shoot doesn't bank extra shots
+  world.rapid.cooldown = Math.max(0, world.rapid.cooldown);
 
   // 2. Advance staged expanding Splash Waves (continue visual expansion even after hits exhausted)
   for (let i = 0; i < world.waves.length; i++) {
@@ -1317,17 +1322,20 @@ export function stepWorld(
   };
 }
 
+/** The bubble a tap at (x, y) lands on. Bosses are drawn above the rest, so they win. */
 export function findTopmostBubbleIndexAt(world: BubbleWorld, x: number, y: number): number {
+  let topmost = -1;
   for (let i = world.bubbles.length - 1; i >= 0; i--) {
     const b = world.bubbles[i];
     const dx = x - b.x;
     const dy = y - b.y;
     const hitRadius = b.radius + HIT_PADDING_PX;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      return i;
+      if (b.kind === 'boss') return i;
+      if (topmost === -1) topmost = i;
     }
   }
-  return -1;
+  return topmost;
 }
 
 /**

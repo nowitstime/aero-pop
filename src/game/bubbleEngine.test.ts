@@ -12,6 +12,7 @@ import {
   createInitialWorld,
   CRYSTAL_UNLOCK_RARITY_LEVEL,
   equipMode,
+  findTopmostBubbleIndexAt,
   formatCompactNumber,
   getChainBranches,
   getCrystalHpRange,
@@ -1048,4 +1049,40 @@ test('everything counts as maxed only when every upgrade and style is at its top
     const modes = { ...world.modes, [id]: world.modes[id] - 1 };
     assert.equal(isEverythingMaxed(world.upgrades, modes), false, id);
   }
+});
+
+test('Every Rapid level lands more shots than the last, at 60 and 120 FPS', () => {
+  for (const fps of [60, 120]) {
+    let previous = 0;
+    for (let level = 1; level <= 20; level++) {
+      const { world, rng } = createTitanWorld(level);
+      const titan = createTitanBubble(world, rng);
+      titan.hp = titan.maxHp = 1e9;
+      titan.x = titan.baseX = 200;
+      titan.y = 700;
+      titan.vy = 0;
+      world.bubbles.push(titan);
+      equipMode(world, 'rapid');
+      setRapidPointer(world, true, 200, 700);
+      let volleys = 0;
+      for (let i = 0; i < fps * 20; i++) {
+        volleys += stepWorld(world, 1 / fps, rng, true).soundEvents.filter(
+          (e) => e.type === 'mode' && e.mode === 'rapid'
+        ).length;
+      }
+      assert.ok(volleys > previous, `Lv ${level} at ${fps} FPS fired ${volleys}, before ${previous}`);
+      assert.ok(Math.abs(volleys / 20 - getRapidFireRate(level)) < 0.2);
+      previous = volleys;
+    }
+  }
+});
+
+test('A tap where a boss and a bubble overlap hits the boss, which is drawn on top', () => {
+  const { world, rng } = createTitanWorld(1);
+  const titan = createTitanBubble(world, rng);
+  titan.x = 200;
+  titan.y = 400;
+  world.bubbles.push(titan, makeBubble(600, 205, 402));
+  assert.equal(world.bubbles[findTopmostBubbleIndexAt(world, 204, 402)], titan);
+  assert.equal(world.bubbles[findTopmostBubbleIndexAt(world, 249, 402)].id, 600);
 });
