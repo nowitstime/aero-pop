@@ -49,6 +49,7 @@ import {
   STORAGE_KEY,
   type Bubble,
   type BubbleKind,
+  type EquipModeId,
   FEVER_METER_FULL,
   parseRawSave,
   getFeverMultiplier,
@@ -1085,4 +1086,85 @@ test('A tap where a boss and a bubble overlap hits the boss, which is drawn on t
   world.bubbles.push(titan, makeBubble(600, 205, 402));
   assert.equal(world.bubbles[findTopmostBubbleIndexAt(world, 204, 402)], titan);
   assert.equal(world.bubbles[findTopmostBubbleIndexAt(world, 249, 402)].id, 600);
+});
+
+function createShellWorld(mode: EquipModeId, bubbles: Bubble[]) {
+  const world = createInitialWorld(390, 844, {
+    pops: 0,
+    totalPopped: 0,
+    upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 1, streak: 5, bounty: 0, fever: 0 },
+    modes: { rapid: 5, splash: 5, chain: 5 },
+    equippedMode: mode,
+  });
+  world.spawnTimer = 999;
+  world.bubbles = bubbles;
+  return world;
+}
+
+function makeShellBubble(id: number, x: number, y: number): Bubble {
+  return { ...makeBubble(id, x, y, { baseValue: 10 }), shell: { openAt: 0.45, phase: 0, openFor: 0 } };
+}
+
+test('a closed shell shrugs off taps, Chain, Splash, Rapid and spikes', () => {
+  for (const mode of ['tap', 'rapid', 'splash', 'chain'] as const) {
+    const shell = makeShellBubble(1, 200, 600);
+    const world = createShellWorld(mode, [shell, makeBubble(2, 120, 600)]);
+    world.streakHits = 10;
+    if (mode !== 'rapid') {
+      const blocked = popBubbleAt(world, 200, 600);
+      assert.equal(blocked.valueEarned, 0);
+      assert.equal(world.streakHits, 10, 'a bounced tap leaves the streak alone');
+    }
+    popBubbleAt(world, 120, 600);
+    if (mode === 'rapid') setRapidPointer(world, true, 200, 600);
+    for (let i = 0; i < 60; i++) stepWorld(world, 1 / 60);
+    assert.deepEqual(world.bubbles.map((b) => b.id), [1], mode);
+    assert.equal(shell.hp, 1);
+  }
+
+  const spiked = createShellWorld('tap', []);
+  const pin = spiked.pins[0];
+  spiked.bubbles = [{ ...makeShellBubble(1, pin.x, pin.y), shell: { openAt: 0, phase: 0, openFor: 0 } }];
+  stepWorld(spiked, 1 / 60);
+  assert.equal(spiked.bubbles.length, 1);
+  assert.ok(pin.tips.every((tip) => tip === 1), 'a closed shell never uses up a spike tip');
+});
+
+test('a shell opens on its way up, and then the bubble pops for its full value', () => {
+  const shell = makeShellBubble(1, 200, 844 * 0.45 + 20);
+  const world = createShellWorld('tap', [shell]);
+  let opened = 0;
+  for (let i = 0; i < 60; i++) {
+    opened += stepWorld(world, 1 / 60).soundEvents.filter((e) => e.type === 'shellOpen').length;
+  }
+  assert.equal(opened, 1);
+  const res = popBubbleAt(world, shell.x, shell.y);
+  assert.equal(res.popped, true);
+  assert.ok(res.valueEarned >= 10);
+});
+
+test('a tap goes through a closed shell to a bubble underneath', () => {
+  const world = createShellWorld('tap', [makeBubble(1, 200, 600), makeShellBubble(2, 200, 600)]);
+  assert.equal(popBubbleAt(world, 200, 600).popped, true);
+  assert.deepEqual(world.bubbles.map((b) => b.id), [2]);
+});
+
+test('swift and shell bubbles wait for their upgrades, and swift ones outrun the crowd', () => {
+  const rng = createSeededRng(7);
+  const early = createInitialWorld(390, 844, undefined, rng);
+  const late = createInitialWorld(390, 844, undefined, rng);
+  late.upgrades = { ...late.upgrades, flow: 30, rarity: 25 };
+  const spawn = (world: typeof late) => Array.from({ length: 1500 }, () => createBubble(world, rng));
+  assert.ok(spawn(early).every((b) => !b.swift && !b.shell));
+  const spawned = spawn(late);
+  const swift = spawned.filter((b) => b.swift);
+  const shells = spawned.filter((b) => b.shell);
+  assert.ok(swift.length > 60 && swift.length < 220, `${swift.length} swift`);
+  assert.ok(shells.length > 40 && shells.length < 160, `${shells.length} shells`);
+
+  const racer = { ...makeBubble(1, 100, 800), swift: true };
+  const plain = makeBubble(2, 300, 800);
+  const world = createShellWorld('tap', [racer, plain]);
+  for (let i = 0; i < 60; i++) stepWorld(world, 1 / 60);
+  assert.ok(800 - racer.y > 3 * (800 - plain.y));
 });

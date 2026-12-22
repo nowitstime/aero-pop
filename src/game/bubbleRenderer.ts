@@ -4,6 +4,8 @@ import {
   getFeverSeconds,
   getRapidFireRate,
   getRapidReach,
+  getSwiftSpeed,
+  isShellClosed,
   type Bubble,
   type BubbleWorld,
   type FloatingCue,
@@ -50,6 +52,9 @@ interface BubbleSpriteBank {
   bossAura: HTMLCanvasElement[];
   bossPrism: HTMLCanvasElement;
   bossHeart: HTMLCanvasElement;
+  shell: HTMLCanvasElement;
+  shellPulse: HTMLCanvasElement;
+  swiftTrail: HTMLCanvasElement;
 }
 
 interface BokehMote {
@@ -516,6 +521,71 @@ function createBossPrismSprite(): HTMLCanvasElement {
   return off;
 }
 
+const SHELL_SPRITE_HALF = 96;
+/** Outer edge of the shell in sprite pixels */
+const SHELL_SPRITE_RADIUS = 84;
+
+/** Thick pearly glass shell around a bubble that can't be hurt yet */
+function createShellSprite(): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = SHELL_SPRITE_HALF * 2;
+  off.height = SHELL_SPRITE_HALF * 2;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  ctx.translate(SHELL_SPRITE_HALF, SHELL_SPRITE_HALF);
+  const r = SHELL_SPRITE_RADIUS;
+
+  const glass = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r);
+  glass.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+  glass.addColorStop(0.6, 'rgba(255, 244, 204, 0.34)');
+  glass.addColorStop(1, 'rgba(255, 255, 255, 0.78)');
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = glass;
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(176, 112, 8, 0.75)';
+  ctx.lineWidth = 9;
+  ctx.stroke();
+  ctx.strokeStyle = '#fff6d2';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.86, Math.PI * 1.12, Math.PI * 1.46);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  return off;
+}
+
+const TRAIL_SPRITE_WIDTH = 64;
+const TRAIL_SPRITE_HEIGHT = 160;
+
+/** Streak of light left below a swift bubble: widest at the top, fading to a point */
+function createTrailSprite(): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = TRAIL_SPRITE_WIDTH;
+  off.height = TRAIL_SPRITE_HEIGHT;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  const mid = TRAIL_SPRITE_WIDTH / 2;
+  for (const [halfW, alpha] of [[30, 0.5], [18, 0.65], [7, 0.9]]) {
+    const fade = ctx.createLinearGradient(0, 0, 0, TRAIL_SPRITE_HEIGHT);
+    fade.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+    fade.addColorStop(1, 'rgba(210, 248, 255, 0)');
+    ctx.beginPath();
+    ctx.moveTo(mid - halfW, 0);
+    ctx.lineTo(mid + halfW, 0);
+    ctx.quadraticCurveTo(mid + halfW * 0.5, TRAIL_SPRITE_HEIGHT * 0.5, mid, TRAIL_SPRITE_HEIGHT);
+    ctx.quadraticCurveTo(mid - halfW * 0.5, TRAIL_SPRITE_HEIGHT * 0.5, mid - halfW, 0);
+    ctx.fillStyle = fade;
+    ctx.fill();
+  }
+  return off;
+}
+
 function getSpectrumStop(hue: number): number {
   return Math.round(((((hue % 360) + 360) % 360) / 360) * SPECTRUM_STOPS) % SPECTRUM_STOPS;
 }
@@ -559,6 +629,14 @@ function getSpriteBank(): BubbleSpriteBank {
       [0.5, 'hsla(48, 95%, 80%, 0.28)'],
       [1, 'rgba(255, 255, 255, 0)'],
     ]),
+    shell: createShellSprite(),
+    shellPulse: createGlowSprite(0.4, [
+      [0, 'rgba(255, 250, 226, 0)'],
+      [0.55, 'rgba(255, 236, 150, 0.85)'],
+      [0.75, 'rgba(255, 252, 236, 0.95)'],
+      [1, 'rgba(255, 224, 120, 0)'],
+    ]),
+    swiftTrail: createTrailSprite(),
   };
   return cachedBank;
 }
@@ -1184,6 +1262,25 @@ function drawPopBurst(ctx: DrawContext, bank: BubbleSpriteBank, ring: PopRing): 
   ctx.globalAlpha = 1;
 }
 
+/** The closed shell and the pulse travelling out from it */
+function drawShell(
+  ctx: DrawContext,
+  bank: BubbleSpriteBank,
+  phase: number,
+  r: number,
+  reducedMotion: boolean
+): void {
+  const beat = reducedMotion ? 0.35 : (phase / (Math.PI * 2)) % 1;
+  const pulseR = r * (1.25 + beat * 1.05);
+  ctx.globalAlpha = 1 - beat * beat;
+  ctx.drawImage(bank.shellPulse, -pulseR, -pulseR, pulseR * 2, pulseR * 2);
+  ctx.globalAlpha = 1;
+
+  const swell = 1 + (1 - beat) * (1 - beat) * 0.12;
+  const half = (SHELL_SPRITE_HALF / SHELL_SPRITE_RADIUS) * r * 1.16 * swell;
+  ctx.drawImage(bank.shell, -half, -half, half * 2, half * 2);
+}
+
 function drawGlassyBubble(
   ctx: DrawContext,
   bank: BubbleSpriteBank,
@@ -1208,6 +1305,12 @@ function drawGlassyBubble(
 
   ctx.save();
   ctx.translate(bubble.x, bubble.y);
+  if (bubble.swift) {
+    const w = r * 1.7;
+    ctx.drawImage(bank.swiftTrail, -w / 2, r * 0.35, w, r * (1.6 + getSwiftSpeed(bubble.y, world.height) * 0.7));
+    // Stretched along its path
+    ctx.scale(0.93, 1.1);
+  }
   ctx.scale(1 + wobble + hitSquash, 1 - wobble - hitSquash * 0.72);
 
   let sprite = isHovered ? bank.baseHovered : bank.baseNormal;
@@ -1245,6 +1348,8 @@ function drawGlassyBubble(
   } else if (isGlass) {
     drawFrostedOrb(ctx, bank, bubble, r, liveHue);
   }
+
+  if (bubble.shell && isShellClosed(bubble)) drawShell(ctx, bank, bubble.shell.phase, r, reducedMotion);
 
   if (bubble.hitFlash > 0.03) {
     ctx.beginPath();

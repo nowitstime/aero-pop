@@ -26,6 +26,7 @@ import {
   getRapidBeams,
   getRapidFireRate,
   getRapidReach,
+  getShellSpawnChance,
   getSpikeChargePerPop,
   getSpikeCount,
   getSpikeDamage,
@@ -34,6 +35,8 @@ import {
   getSpikeRegrowSeconds,
   getSplashMaxHits,
   getSplashRadius,
+  getSwiftSpawnChance,
+  getSwiftSpeed,
   getTargetBubbleCount,
   getTitanBaseValue,
   getTitanHp,
@@ -46,7 +49,9 @@ import {
   MODE_CONFIGS,
   PASSIVE_UPGRADE_CONFIGS,
   rollBubbleSpectrum,
+  SHELL_VALUE,
   SPIKE_TIP_COUNT,
+  SWIFT_VALUE,
   TITAN_CROSSING_SECONDS,
   TITAN_ESCAPE_SHARE,
   TITAN_FIRST_ARRIVAL,
@@ -73,6 +78,7 @@ import {
   spawnPayoutCue,
   spawnPopEffects,
   spawnRapidBeam,
+  spawnShellOpening,
   spawnSplashWave,
   spawnTapRipple,
 } from './effects';
@@ -202,7 +208,7 @@ function findSpikeTarget(world: BubbleWorld, spike: SkySpike): Bubble | null {
   const lookAhead = world.height * 0.34;
   let best: Bubble | null = null;
   for (const b of world.bubbles) {
-    if (b.pinImmuneTimer > 0 || Math.abs(b.x - spike.baseX) > spike.laneHalf) continue;
+    if (isShellClosed(b) || b.pinImmuneTimer > 0 || Math.abs(b.x - spike.baseX) > spike.laneHalf) continue;
     const below = b.y - spike.y;
     if (below < -b.radius || below > lookAhead) continue;
     if (!best || b.y < best.y) best = b;
@@ -258,6 +264,13 @@ export function createBubble(
   const crystalChance = getCrystalSpawnChance(world.upgrades.rarity);
   const isCrystal = crystalChance > 0 && rng() < crystalChance;
 
+  // Bubbles placed straight onto the screen are always ordinary: these two earn their looks by rising
+  const canBeSpecial = !isCrystal && initialY === undefined;
+  const shellChance = canBeSpecial ? getShellSpawnChance(world.upgrades.rarity) : 0;
+  const hasShell = shellChance > 0 && rng() < shellChance;
+  const swiftChance = canBeSpecial && !hasShell ? getSwiftSpawnChance(world.upgrades.flow) : 0;
+  const isSwift = swiftChance > 0 && rng() < swiftChance;
+
   const kind: BubbleKind = isCrystal ? 'crystal' : 'normal';
   let maxHp = 1;
   let baseValue = spectrum.baseValue;
@@ -276,6 +289,12 @@ export function createBubble(
     const minC = isCompact ? 34 : 40;
     const maxC = isCompact ? 50 : 60;
     radius = minC + rng() * (maxC - minC);
+  } else if (hasShell) {
+    baseValue = Math.max(2, spectrum.baseValue) * SHELL_VALUE;
+    radius = (isCompact ? 25 : 29) + rng() * 6;
+  } else if (isSwift) {
+    baseValue = spectrum.baseValue * SWIFT_VALUE;
+    radius = (isCompact ? 18 : 21) + rng() * 6;
   } else if (spectrum.rarity >= 0.65) {
     // Nimble high-value micro prism jewels
     const minR = isCompact ? 13 : 15;
@@ -304,7 +323,7 @@ export function createBubble(
 
   const y = initialY !== undefined ? initialY : world.height + radius + 10 + rng() * 60;
 
-  return {
+  const bubble: Bubble = {
     id: world.nextId++,
     kind,
     x: baseX,
@@ -333,6 +352,18 @@ export function createBubble(
     age: 0,
     scaleIn: initialY !== undefined ? 1 : 0.72,
   };
+  if (isSwift) {
+    bubble.swift = true;
+    bubble.swayAmp *= 0.4;
+  }
+  if (hasShell) {
+    bubble.shell = { openAt: 0.36 + rng() * 0.2, phase: 0, openFor: 0 };
+    // Always gold inside, so the payoff is easy to spot
+    bubble.rarity = 0.6;
+    bubble.hueStart = 44;
+    bubble.hueSpan = 10;
+  }
+  return bubble;
 }
 
 /**
@@ -514,9 +545,38 @@ export function resizeWorld(world: BubbleWorld, width: number, height: number): 
   syncSpikes(world);
 }
 
-/** True once enough of a bubble has risen into view for auto-targeting styles to hit it */
-function isBubbleInView(world: BubbleWorld, b: Bubble): boolean {
-  return b.y - b.radius * 0.5 < world.height;
+/** True while a shell bubble cannot be hurt */
+export function isShellClosed(b: Bubble): boolean {
+  return b.shell !== undefined && b.shell.openFor <= 0;
+}
+
+/** True once auto-targeting styles can hit a bubble: risen into view, with no closed shell */
+function canAutoTarget(world: BubbleWorld, b: Bubble): boolean {
+  return b.y - b.radius * 0.5 < world.height && !isShellClosed(b);
+}
+
+/** Pulses a second when a shell bubble appears, and just before it opens */
+const SHELL_PULSE_SLOW = 1;
+const SHELL_PULSE_FAST = 4;
+
+/** Beats faster as the shell bubble nears its opening height. True on the step it opens. */
+function stepShell(world: BubbleWorld, b: Bubble, dt: number, rng: Rng): boolean {
+  const shell = b.shell;
+  if (!shell) return false;
+  if (shell.openFor > 0) {
+    shell.openFor += dt;
+    return false;
+  }
+  const openY = world.height * shell.openAt;
+  const closeness = Math.max(0, Math.min(1, 1 - (b.y - openY) / Math.max(1, world.height - openY)));
+  const rate = SHELL_PULSE_SLOW + (SHELL_PULSE_FAST - SHELL_PULSE_SLOW) * closeness * closeness;
+  shell.phase += rate * Math.PI * 2 * dt;
+  if (b.y > openY) return false;
+  shell.openFor = dt;
+  b.hitFlash = 1;
+  b.hitSquash = 1;
+  spawnShellOpening(world, b.x, b.y, b.radius, b.hueStart, rng);
+  return true;
 }
 
 /**
@@ -731,7 +791,7 @@ function findNearestBubbleInRadius(
     const b = world.bubbles[i];
     if (excludeIds && excludeIds.includes(b.id)) continue;
     if (bossOnly && b.kind !== 'boss') continue;
-    if (!isBubbleInView(world, b)) continue;
+    if (!canAutoTarget(world, b)) continue;
     const dx = b.x - x;
     const dy = b.y - y;
     const maxR = reach + b.radius * 0.72;
@@ -1041,7 +1101,7 @@ export function stepWorld(
     if (enableActivePlay && wave.hitsRemaining > 0) {
       for (let bIdx = world.bubbles.length - 1; bIdx >= 0 && wave.hitsRemaining > 0; bIdx--) {
         const b = world.bubbles[bIdx];
-        if (wave.hitIds.includes(b.id) || !isBubbleInView(world, b)) continue;
+        if (wave.hitIds.includes(b.id) || !canAutoTarget(world, b)) continue;
         const dist = Math.hypot(b.x - wave.x, b.y - wave.y);
         if (dist <= wave.radius + b.radius * 0.45) {
           wave.hitIds.push(b.id);
@@ -1074,7 +1134,7 @@ export function stepWorld(
       let bestDistSq = hop.maxJump * hop.maxJump;
       for (let bIdx = 0; bIdx < world.bubbles.length; bIdx++) {
         const b = world.bubbles[bIdx];
-        if (hop.visitedIds.includes(b.id) || !isBubbleInView(world, b)) continue;
+        if (hop.visitedIds.includes(b.id) || !canAutoTarget(world, b)) continue;
         const dx = b.x - hop.fromX;
         const dy = b.y - hop.fromY;
         const dSq = dx * dx + dy * dy;
@@ -1132,7 +1192,8 @@ export function stepWorld(
     b.age += simDt;
 
     // Bubbles ALWAYS rise continuously upward (never reversed downward by spikes!)
-    b.y -= b.vy * driftScale * simDt;
+    const rush = b.swift ? getSwiftSpeed(b.y, world.height) : 1;
+    b.y -= b.vy * rush * driftScale * simDt;
 
     if (b.vx !== 0) {
       b.baseX = clampX(b.baseX + b.vx * simDt, b.radius, world.width);
@@ -1149,11 +1210,13 @@ export function stepWorld(
     }
     if (b.pinImmuneTimer > 0) b.pinImmuneTimer = Math.max(0, b.pinImmuneTimer - simDt);
 
+    if (stepShell(world, b, simDt, rng)) soundEvents.push({ type: 'shellOpen' });
+
     const targetX =
       b.baseX + Math.sin(world.time * b.swaySpeed + b.swayPhase) * b.swayAmp * swayScale;
     b.x = clampX(targetX, b.radius, world.width);
 
-    if (enableActivePlay && world.pins.length > 0 && b.pinImmuneTimer <= 0) {
+    if (enableActivePlay && world.pins.length > 0 && b.pinImmuneTimer <= 0 && !isShellClosed(b)) {
       let poppedBySpike = false;
 
       for (let sIdx = 0; sIdx < world.pins.length; sIdx++) {
@@ -1322,9 +1385,10 @@ export function stepWorld(
   };
 }
 
-/** The bubble a tap at (x, y) lands on. Bosses are drawn above the rest, so they win. */
+/** The bubble a tap at (x, y) lands on. Bosses are drawn above the rest, so they win, and a closed shell gives way to what it covers. */
 export function findTopmostBubbleIndexAt(world: BubbleWorld, x: number, y: number): number {
   let topmost = -1;
+  let closedShell = -1;
   for (let i = world.bubbles.length - 1; i >= 0; i--) {
     const b = world.bubbles[i];
     const dx = x - b.x;
@@ -1332,10 +1396,34 @@ export function findTopmostBubbleIndexAt(world: BubbleWorld, x: number, y: numbe
     const hitRadius = b.radius + HIT_PADDING_PX;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
       if (b.kind === 'boss') return i;
-      if (topmost === -1) topmost = i;
+      if (isShellClosed(b)) {
+        if (closedShell === -1) closedShell = i;
+      } else if (topmost === -1) {
+        topmost = i;
+      }
     }
   }
-  return topmost;
+  return topmost !== -1 ? topmost : closedShell;
+}
+
+/** A tap on a closed shell bounces off: no damage, and the streak is safe */
+function tapClosedShell(bubble: Bubble, mode: EquipModeId, progress: ProgressState): PopResult {
+  bubble.hitSquash = 1;
+  bubble.hitFlash = Math.max(bubble.hitFlash, 0.6);
+  return {
+    hit: true,
+    popped: false,
+    crackedOnly: true,
+    wasCrystal: false,
+    wasBoss: false,
+    bubbleRadius: bubble.radius,
+    valueEarned: 0,
+    rarity: bubble.rarity,
+    leveledUp: false,
+    triggeredEffect: mode,
+    soundEvents: [{ type: 'shellBlock' }],
+    progress,
+  };
 }
 
 /**
@@ -1355,6 +1443,13 @@ export function popBubbleAt(
     // The fire rate limits the auto-lock aura; tapping right on a bubble always hits it
     const coolingDown = world.rapid.cooldown > 0;
     let hitIndex = findTopmostBubbleIndexAt(world, x, y);
+    if (hitIndex !== -1 && isShellClosed(world.bubbles[hitIndex])) {
+      const shellIndex = hitIndex;
+      hitIndex = coolingDown
+        ? -1
+        : findNearestBubbleInRadius(world, x, y, getRapidReach(world.modes.rapid));
+      if (hitIndex === -1) return tapClosedShell(world.bubbles[shellIndex], mode, prevProgress);
+    }
     if (hitIndex === -1 && !coolingDown) {
       hitIndex = findNearestBubbleInRadius(world, x, y, getRapidReach(world.modes.rapid));
     }
@@ -1418,6 +1513,10 @@ export function popBubbleAt(
       soundEvents,
       progress: prevProgress,
     };
+  }
+
+  if (isShellClosed(world.bubbles[hitIndex])) {
+    return tapClosedShell(world.bubbles[hitIndex], mode, prevProgress);
   }
 
   registerHit(world, 1, soundEvents);

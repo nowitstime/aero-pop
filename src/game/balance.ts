@@ -250,6 +250,38 @@ export function getCrystalSpawnChance(rarityLevel: number): number {
   return Math.min(0.16, 0.028 + (lv - CRYSTAL_UNLOCK_RARITY_LEVEL) * 0.006);
 }
 
+/** Bubble Flow level that brings the first swift bubbles */
+export const SWIFT_UNLOCK_FLOW_LEVEL = 5;
+export const SWIFT_VALUE = 2;
+
+/** Share of new bubbles that are swift: 4% at Flow Lv 5 -> 10% at Lv 30 */
+export function getSwiftSpawnChance(flowLevel: number): number {
+  const lv = Math.max(0, Math.floor(flowLevel));
+  if (lv < SWIFT_UNLOCK_FLOW_LEVEL) return 0;
+  return Math.min(0.1, 0.04 + (lv - SWIFT_UNLOCK_FLOW_LEVEL) * 0.0024);
+}
+
+/**
+ * Swift bubbles shoot up out of the crowd, then coast: 7.3 times the usual speed at the bottom
+ * of the screen, 2.8 times halfway up and 1.3 times at the top, where they are easy to tap.
+ */
+export function getSwiftSpeed(y: number, worldHeight: number): number {
+  const depth = Math.max(0, Math.min(1, y / Math.max(1, worldHeight)));
+  return 1.3 + 6 * depth * depth;
+}
+
+/** Prism Rarity level that brings the first shell bubbles */
+export const SHELL_UNLOCK_RARITY_LEVEL = 7;
+/** Shell bubbles pop high up, where Fresh Catch pays little, so this has to make up for that too */
+export const SHELL_VALUE = 5;
+
+/** Share of new bubbles that carry a shell: 3% at Rarity Lv 7 -> 6.6% at Lv 25 */
+export function getShellSpawnChance(rarityLevel: number): number {
+  const lv = Math.max(0, Math.floor(rarityLevel));
+  if (lv < SHELL_UNLOCK_RARITY_LEVEL) return 0;
+  return Math.min(0.066, 0.03 + (lv - SHELL_UNLOCK_RARITY_LEVEL) * 0.002);
+}
+
 /**
  * Multi-hit Crystal-Core HP range scaled relative to player Pop Power so endgame crystals
  * always require multiple hits and maintain meaningful HP variance.

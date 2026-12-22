@@ -76,6 +76,19 @@ export interface Bubble {
     /** Player's recent income when it appeared, so a long fight never shrinks its payout */
     arrivalIncome: number;
   };
+  /** Rises much faster than the crowd */
+  swift?: boolean;
+  /** Shell bubble: worth extra, but nothing can hurt it until the shell opens */
+  shell?: BubbleShell;
+}
+
+export interface BubbleShell {
+  /** Share of the screen height, from the top, where the shell opens */
+  openAt: number;
+  /** Position in the current pulse, in radians; pulses speed up as opening gets close */
+  phase: number;
+  /** Seconds since the shell opened, 0 while it is still closed */
+  openFor: number;
 }
 
 export interface SkySpike {
@@ -225,6 +238,8 @@ export type SoundEvent =
   | { type: 'bossShatter' }
   | { type: 'glassClink'; damageRatio: number }
   | { type: 'pinDeflect' }
+  | { type: 'shellBlock' }
+  | { type: 'shellOpen' }
   | { type: 'mode'; mode: 'rapid' | 'splash' | 'chain' }
   | { type: 'tierComplete' }
   | { type: 'feverStart' };

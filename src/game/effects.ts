@@ -137,6 +137,32 @@ export function spawnTapRipple(world: BubbleWorld, x: number, y: number): void {
   ring.burstRadius = 0;
 }
 
+/** Two gold rings and a spray of sparks as a shell opens */
+export function spawnShellOpening(
+  world: BubbleWorld,
+  x: number,
+  y: number,
+  radius: number,
+  hue: number,
+  rng: Rng
+): void {
+  for (const size of [2.1, 2.9]) {
+    const ring = world.rings[world.ringCursor];
+    world.ringCursor = (world.ringCursor + 1) % world.rings.length;
+    ring.active = true;
+    ring.x = x;
+    ring.y = y;
+    ring.startRadius = radius;
+    ring.maxRadius = radius * size;
+    ring.life = 0;
+    ring.maxLife = 0.42;
+    ring.hue = hue;
+    ring.isShockwave = false;
+    ring.burstRadius = 0;
+  }
+  spawnCrackSparks(world, x, y, radius, hue, rng);
+}
+
 export function spawnPopEffects(
   world: BubbleWorld,
   x: number,

@@ -7,6 +7,8 @@ type ThrottleChannel =
   | 'splash'
   | 'glassClink'
   | 'pinDeflect'
+  | 'shellBlock'
+  | 'shellOpen'
   | 'crystalShatter'
   | 'bossArrival'
   | 'bossShatter'
@@ -20,6 +22,8 @@ const CHANNEL_COOLDOWNS_MS: Record<ThrottleChannel, number> = {
   splash: 60,
   glassClink: 45,
   pinDeflect: 110,
+  shellBlock: 60,
+  shellOpen: 160,
   crystalShatter: 80,
   bossArrival: 1500,
   bossShatter: 220,
@@ -144,6 +148,10 @@ export class AeroSoundEngine {
         this.playGlassClink(ev.damageRatio);
       } else if (ev.type === 'pinDeflect') {
         this.playPinDeflect();
+      } else if (ev.type === 'shellBlock') {
+        this.playShellBlock();
+      } else if (ev.type === 'shellOpen') {
+        this.playShellOpen();
       } else if (ev.type === 'pop') {
         this.playBubblePop(ev.radius, ev.rarity, ev.passive);
       }
@@ -266,6 +274,45 @@ export class AeroSoundEngine {
     gain.connect(out);
     osc.start(now);
     osc.stop(now + 0.06);
+  }
+
+  /** Low rubbery bounce when a tap hits a closed shell */
+  public playShellBlock(): void {
+    const ctx = this.getOrCreateContext(false);
+    if (!ctx || !this.canPlay('shellBlock')) return;
+    const now = ctx.currentTime;
+    this.playSineGlide(ctx, now, 300, 190, 0.07, 0.12);
+  }
+
+  /** Quick rising chirp as a shell opens and its bubble can be popped */
+  public playShellOpen(): void {
+    const ctx = this.getOrCreateContext(false);
+    if (!ctx || !this.canPlay('shellOpen')) return;
+    const now = ctx.currentTime;
+    this.playSineGlide(ctx, now, 784, 1046, 0.035, 0.1);
+    this.playSineGlide(ctx, now + 0.06, 1175, 1568, 0.035, 0.16);
+  }
+
+  private playSineGlide(
+    ctx: AudioContext,
+    start: number,
+    fromHz: number,
+    toHz: number,
+    volume: number,
+    seconds: number
+  ): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(fromHz, start);
+    osc.frequency.exponentialRampToValueAtTime(toHz, start + seconds * 0.8);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + seconds);
+    osc.connect(gain);
+    gain.connect(this.getOutputNode(ctx));
+    osc.start(start);
+    osc.stop(start + seconds + 0.01);
   }
 
   /** Sparkling crystalline jackpot chord when shattering a multi-HP Crystal-Core bubble */

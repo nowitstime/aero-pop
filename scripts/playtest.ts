@@ -21,6 +21,7 @@ import {
   buyPassiveUpgrade,
   createInitialWorld,
   equipMode,
+  isShellClosed,
   popBubbleAt,
   setRapidPointer,
   stepWorld,
@@ -172,7 +173,7 @@ export class Hands {
     let best: Bubble | undefined;
     let bestScore = -1;
     for (const b of this.world.bubbles) {
-      if (!this.onScreen(b) || b.titan) continue;
+      if (!this.onScreen(b) || b.titan || isShellClosed(b)) continue;
       const s = this.score(b);
       if (s > bestScore) {
         bestScore = s;
