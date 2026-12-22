@@ -51,7 +51,7 @@ import {
 type GameState = 'title' | 'playing' | 'paused';
 
 const SAVE_FLUSH_INTERVAL_MS = 1000;
-const PROGRESS_SYNC_INTERVAL_MS = 50;
+const PROGRESS_SYNC_INTERVAL_MS = 100;
 
 function getInitialGameState(): GameState {
   if (typeof window === 'undefined') return 'title';

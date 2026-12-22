@@ -6,6 +6,8 @@ import {
   getRapidReach,
   type Bubble,
   type BubbleWorld,
+  type FloatingCue,
+  type DropletParticle,
   type ChainArc,
   type PopRing,
   type RapidBeam,
@@ -29,6 +31,15 @@ interface BubbleSpriteBank {
   baseNormal: HTMLCanvasElement;
   baseHovered: HTMLCanvasElement;
   spectrum: HTMLCanvasElement[];
+  /** Frosted glass for durable orbs, one per spectrum stop */
+  frost: HTMLCanvasElement[];
+  /** Tiny soft copies of the sprites above, stretched back up as the blur inside durable orbs */
+  baseBlurred: HTMLCanvasElement;
+  spectrumBlurred: HTMLCanvasElement[];
+  flash: HTMLCanvasElement;
+  /** Strips with one tile per spectrum stop */
+  droplets: HTMLCanvasElement;
+  shards: HTMLCanvasElement;
   spikeTip: HTMLCanvasElement;
   spikeFacets: HTMLCanvasElement;
   spikeCore: HTMLCanvasElement;
@@ -324,6 +335,102 @@ function createSpikeCoreSprite(): HTMLCanvasElement {
   return off;
 }
 
+/** Bubble sprite pixels across its blurred copy: fewer means a softer blur */
+const BLUR_SPRITE_INNER = 10;
+const BLUR_SPRITE_SIZE = BLUR_SPRITE_INNER + 2;
+
+function createBlurredSprite(sprite: HTMLCanvasElement): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = BLUR_SPRITE_SIZE;
+  off.height = BLUR_SPRITE_SIZE;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(sprite, 1, 1, BLUR_SPRITE_INNER, BLUR_SPRITE_INNER);
+  return off;
+}
+
+const FLASH_SPRITE_RADIUS = 64;
+
+/** White flash of a fresh pop */
+function createFlashSprite(): HTMLCanvasElement {
+  const r = FLASH_SPRITE_RADIUS;
+  const off = document.createElement('canvas');
+  off.width = r * 2;
+  off.height = r * 2;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  const flash = ctx.createRadialGradient(r, r, 0, r, r, r);
+  flash.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+  flash.addColorStop(0.6, 'rgba(255, 255, 255, 0.5)');
+  flash.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = flash;
+  ctx.fillRect(0, 0, r * 2, r * 2);
+  return off;
+}
+
+const DROPLET_TILE = 40;
+/** Droplet radius in tile pixels */
+const DROPLET_TILE_RADIUS = 16;
+
+function createDropletStrip(): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = DROPLET_TILE * SPECTRUM_STOPS;
+  off.height = DROPLET_TILE;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  const r = DROPLET_TILE_RADIUS;
+  for (let i = 0; i < SPECTRUM_STOPS; i++) {
+    const hue = (i / SPECTRUM_STOPS) * 360;
+    const x = (i + 0.5) * DROPLET_TILE;
+    const y = DROPLET_TILE / 2;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = `hsl(${hue}, 95%, 76%)`;
+    ctx.fill();
+    ctx.strokeStyle = `hsla(${hue}, 78%, 42%, 0.45)`;
+    ctx.lineWidth = r * 0.24;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.34, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+  }
+  return off;
+}
+
+const SHARD_TILE = 56;
+/** Droplet radius in shard tile pixels */
+const SHARD_TILE_RADIUS = 12;
+
+/** Curved slivers of bubble film, bowed toward +x (their direction of travel) */
+function createShardStrip(): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = SHARD_TILE * SPECTRUM_STOPS;
+  off.height = SHARD_TILE;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  const r = SHARD_TILE_RADIUS;
+  const bow = r * 3;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < SPECTRUM_STOPS; i++) {
+    const hue = (i / SPECTRUM_STOPS) * 360;
+    ctx.beginPath();
+    ctx.arc((i + 0.5) * SHARD_TILE - bow, SHARD_TILE / 2, bow, -0.62, 0.62);
+    ctx.strokeStyle = `hsl(${hue}, 90%, 52%)`;
+    ctx.lineWidth = r * 1.15;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = r * 0.45;
+    ctx.stroke();
+  }
+  return off;
+}
+
+function getSpectrumStop(hue: number): number {
+  return Math.round(((((hue % 360) + 360) % 360) / 360) * SPECTRUM_STOPS) % SPECTRUM_STOPS;
+}
+
 function getSpriteBank(): BubbleSpriteBank {
   if (cachedBank) return cachedBank;
   const spectrum: HTMLCanvasElement[] = [];
@@ -331,10 +438,17 @@ function getSpriteBank(): BubbleSpriteBank {
     const hue = (i / SPECTRUM_STOPS) * 360;
     spectrum.push(createBubbleSprite(hue, false));
   }
+  const baseNormal = createBubbleSprite(null, false);
   cachedBank = {
-    baseNormal: createBubbleSprite(null, false),
+    baseNormal,
     baseHovered: createBubbleSprite(null, true),
     spectrum,
+    frost: spectrum.map((film, i) => createFrostSprite(film, (i / SPECTRUM_STOPS) * 360)),
+    baseBlurred: createBlurredSprite(baseNormal),
+    spectrumBlurred: spectrum.map(createBlurredSprite),
+    flash: createFlashSprite(),
+    droplets: createDropletStrip(),
+    shards: createShardStrip(),
     spikeTip: createSpikeTipSprite(),
     spikeFacets: createSpikeFacetsSprite(),
     spikeCore: createSpikeCoreSprite(),
@@ -417,43 +531,20 @@ function drawHpBadge(ctx: CanvasRenderingContext2D, text: string, y: number, r: 
   ctx.fillText(text, 0, y + 0.5);
 }
 
-/** World pixels per blur-layer pixel: the coarser the layer, the softer the glass blur */
-const BLUR_CELL = 9;
-let blurLayer: CanvasRenderingContext2D | null = null;
-
 function isDurable(bubble: Bubble): boolean {
   return bubble.kind !== 'boss' && (bubble.kind === 'crystal' || bubble.maxHp > 1);
 }
 
-/**
- * Clears the tiny copy of the bubble field that durable orbs stretch back up as their blur.
- * Returns null when no durable orb is on screen, so the copy costs nothing.
- */
-function beginBlurLayer(world: BubbleWorld): CanvasRenderingContext2D | null {
-  if (!world.bubbles.some(isDurable)) return null;
-  if (!blurLayer) {
-    blurLayer = document.createElement('canvas').getContext('2d');
-    if (!blurLayer) return null;
-  }
-  const w = Math.ceil(world.width / BLUR_CELL);
-  const h = Math.ceil(world.height / BLUR_CELL);
-  if (blurLayer.canvas.width !== w || blurLayer.canvas.height !== h) {
-    blurLayer.canvas.width = w;
-    blurLayer.canvas.height = h;
-  } else {
-    blurLayer.clearRect(0, 0, w, h);
-  }
-  blurLayer.imageSmoothingQuality = 'high';
-  return blurLayer;
-}
-
-/** Swaps the sharp bubbles behind a durable orb for their blurred copy */
+/** Swaps the sharp bubbles behind a durable orb for their blurred copies */
 function blurBehindOrb(
   ctx: CanvasRenderingContext2D,
-  blur: CanvasRenderingContext2D,
-  bubble: Bubble,
-  r: number
+  bank: BubbleSpriteBank,
+  bubbles: Bubble[],
+  index: number,
+  r: number,
+  time: number
 ): void {
+  const orb = bubbles[index];
   ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
@@ -461,24 +552,32 @@ function blurBehindOrb(
   ctx.fillStyle = '#000';
   ctx.fill();
   ctx.globalCompositeOperation = 'source-over';
-  ctx.clip();
-  ctx.drawImage(
-    blur.canvas,
-    (bubble.x - r) / BLUR_CELL,
-    (bubble.y - r) / BLUR_CELL,
-    (r * 2) / BLUR_CELL,
-    (r * 2) / BLUR_CELL,
-    -r,
-    -r,
-    r * 2,
-    r * 2
-  );
+
+  let clipped = false;
+  // Only bubbles drawn before this one are behind it
+  for (let i = 0; i < index; i++) {
+    const other = bubbles[i];
+    const dx = other.x - orb.x;
+    const dy = other.y - orb.y;
+    const otherR = other.radius * other.scaleIn;
+    const reach = r + otherR * 1.18;
+    if (otherR <= 2 || dx * dx + dy * dy >= reach * reach) continue;
+    if (!clipped) {
+      ctx.clip();
+      clipped = true;
+    }
+    const sprite =
+      other.rarity > 0
+        ? bank.spectrumBlurred[getSpectrumStop(getBubbleLiveHue(other, time))]
+        : bank.baseBlurred;
+    const half =
+      (SPRITE_HALF / SPRITE_RADIUS) * otherR * (BLUR_SPRITE_SIZE / BLUR_SPRITE_INNER);
+    ctx.drawImage(sprite, dx - half, dy - half, half * 2, half * 2);
+  }
   ctx.restore();
 }
 
 const FROST_SPRITE_SCALE = 1.5;
-/** Frosted glass sprites by hue step, drawn the first time each colour appears */
-const frostSprites: HTMLCanvasElement[] = [];
 
 /** Smooth, milky frosted glass: soap-film colour under a pale veil, a soft sheen and a white rim */
 function createFrostSprite(film: HTMLCanvasElement, hue: number): HTMLCanvasElement {
@@ -541,11 +640,9 @@ function drawFrostedOrb(
   const damageTaken = bubble.maxHp - bubble.hp;
   const damageRatio = damageTaken / Math.max(1, bubble.maxHp);
 
-  const step = Math.round(((((liveHue % 360) + 360) % 360) / 360) * SPECTRUM_STOPS) % SPECTRUM_STOPS;
-  frostSprites[step] ??= createFrostSprite(bank.spectrum[step], (step / SPECTRUM_STOPS) * 360);
   const half = (SPRITE_HALF / SPRITE_RADIUS) * r;
   ctx.globalAlpha = 1 - damageRatio * 0.3;
-  ctx.drawImage(frostSprites[step], -half, -half, half * 2, half * 2);
+  ctx.drawImage(bank.frost[getSpectrumStop(liveHue)], -half, -half, half * 2, half * 2);
   ctx.globalAlpha = 1;
 
   // Cracks and a clearing center when damaged
@@ -787,32 +884,24 @@ function drawPopBurst(ctx: CanvasRenderingContext2D, bank: BubbleSpriteBank, rin
   const fade = 1 - t;
   const r = ring.burstRadius * (1.04 + t * 0.22);
   const half = (SPRITE_HALF / SPRITE_RADIUS) * r;
-  const stop = Math.round(((((ring.hue % 360) + 360) % 360) / 360) * SPECTRUM_STOPS) % SPECTRUM_STOPS;
-  const sprite = ring.burstClear ? bank.baseNormal : bank.spectrum[stop];
+  const sprite = ring.burstClear ? bank.baseNormal : bank.spectrum[getSpectrumStop(ring.hue)];
 
-  ctx.save();
   ctx.globalAlpha = fade;
   ctx.drawImage(sprite, ring.x - half, ring.y - half, half * 2, half * 2);
-  const flash = ctx.createRadialGradient(ring.x, ring.y, 0, ring.x, ring.y, r);
-  flash.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
-  flash.addColorStop(0.6, 'rgba(255, 255, 255, 0.5)');
-  flash.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.beginPath();
-  ctx.arc(ring.x, ring.y, r, 0, Math.PI * 2);
-  ctx.fillStyle = flash;
-  ctx.fill();
-  ctx.restore();
+  ctx.drawImage(bank.flash, ring.x - r, ring.y - r, r * 2, r * 2);
+  ctx.globalAlpha = 1;
 }
 
 function drawGlassyBubble(
   ctx: CanvasRenderingContext2D,
   bank: BubbleSpriteBank,
-  bubble: Bubble,
+  bubbles: Bubble[],
+  index: number,
   time: number,
   isHovered: boolean,
-  reducedMotion: boolean,
-  blur: CanvasRenderingContext2D | null
+  reducedMotion: boolean
 ): void {
+  const bubble = bubbles[index];
   const wobble = reducedMotion
     ? 0
     : Math.sin(time * bubble.wobbleSpeed + bubble.wobblePhase) * 0.024;
@@ -831,21 +920,12 @@ function drawGlassyBubble(
 
   let sprite = isHovered ? bank.baseHovered : bank.baseNormal;
   if (bubble.rarity > 0) {
-    const exactStop = (((liveHue % 360) + 360) % 360 / 360) * SPECTRUM_STOPS;
-    sprite = bank.spectrum[Math.round(exactStop) % SPECTRUM_STOPS];
+    sprite = bank.spectrum[getSpectrumStop(liveHue)];
   }
 
   // Durable orbs are their own glass: they blur what is behind and draw a frosted sprite
   const isGlass = isDurable(bubble);
-  if (isGlass && blur) blurBehindOrb(ctx, blur, bubble, r);
-  blur?.drawImage(
-    sprite,
-    (bubble.x - drawHalf) / BLUR_CELL,
-    (bubble.y - drawHalf) / BLUR_CELL,
-    drawSize / BLUR_CELL,
-    drawSize / BLUR_CELL
-  );
-
+  if (isGlass) blurBehindOrb(ctx, bank, bubbles, index, r, time);
   if (!isGlass) ctx.drawImage(sprite, -drawHalf, -drawHalf, drawSize, drawSize);
   if (bubble.rarity > 0 && !isGlass) {
     if (isHovered) {
@@ -1117,6 +1197,153 @@ function drawRapidReticle(
   ctx.restore();
 }
 
+function drawDroplets(
+  ctx: CanvasRenderingContext2D,
+  bank: BubbleSpriteBank,
+  droplets: DropletParticle[]
+): void {
+  ctx.save();
+  const base = ctx.getTransform();
+  for (let i = 0; i < droplets.length; i++) {
+    const p = droplets[i];
+    if (!p.active) continue;
+    const t = p.life / p.maxLife;
+    const tile = getSpectrumStop(p.hue);
+    ctx.globalAlpha = (1 - t) * 0.94;
+
+    if (p.shard) {
+      // Turned to face its direction of travel
+      const speed = Math.hypot(p.vx, p.vy) || 1;
+      const scale = (p.radius / SHARD_TILE_RADIUS) * (1 - t * 0.48);
+      const cos = (p.vx / speed) * scale * base.a;
+      const sin = (p.vy / speed) * scale * base.a;
+      ctx.setTransform(cos, sin, -sin, cos, base.a * p.x + base.e, base.d * p.y + base.f);
+      ctx.drawImage(
+        bank.shards,
+        tile * SHARD_TILE,
+        0,
+        SHARD_TILE,
+        SHARD_TILE,
+        -SHARD_TILE / 2,
+        -SHARD_TILE / 2,
+        SHARD_TILE,
+        SHARD_TILE
+      );
+      ctx.setTransform(base);
+      continue;
+    }
+
+    const r = Math.max(0.8, p.radius * (1 - t * 0.45));
+    const size = (DROPLET_TILE / DROPLET_TILE_RADIUS) * r;
+    ctx.drawImage(
+      bank.droplets,
+      tile * DROPLET_TILE,
+      0,
+      DROPLET_TILE,
+      DROPLET_TILE,
+      p.x - size / 2,
+      p.y - size / 2,
+      size,
+      size
+    );
+  }
+  ctx.restore();
+}
+
+/** Pixels per CSS pixel in a reward label; leaves room for the pop-in overshoot on sharp screens */
+const LABEL_SCALE = 2.5;
+
+interface CueLabel {
+  ctx: CanvasRenderingContext2D;
+  key: string;
+  /** Size in CSS pixels, outline included */
+  width: number;
+  height: number;
+}
+
+/** Outlined text is slow to draw, so each cue slot paints its reward once and then reuses it */
+const cueLabels = new WeakMap<FloatingCue, CueLabel>();
+
+function getCueLabel(cue: FloatingCue, fontSize: number, fill: string, outline: string): CueLabel | null {
+  const key = `${cue.text}|${fontSize}|${fill}|${outline}`;
+  let label = cueLabels.get(cue);
+  if (label?.key === key) return label;
+  if (!label) {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return null;
+    label = { ctx, key: '', width: 0, height: 0 };
+    cueLabels.set(cue, label);
+  }
+
+  const { ctx } = label;
+  const font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
+  ctx.font = font;
+  label.key = key;
+  label.width = Math.ceil(ctx.measureText(cue.text).width + 12);
+  label.height = Math.ceil(fontSize * 1.5);
+  // Resizing also clears the canvas and resets its state
+  ctx.canvas.width = label.width * LABEL_SCALE;
+  ctx.canvas.height = label.height * LABEL_SCALE;
+  ctx.scale(LABEL_SCALE, LABEL_SCALE);
+  ctx.translate(label.width / 2, label.height / 2);
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(2.5, fontSize * 0.15);
+  ctx.strokeStyle = outline;
+  ctx.strokeText(cue.text, 0, 0);
+  ctx.fillStyle = fill;
+  ctx.fillText(cue.text, 0, 0);
+  return label;
+}
+
+function drawCues(
+  ctx: CanvasRenderingContext2D,
+  cues: FloatingCue[],
+  worldWidth: number,
+  reducedMotion: boolean
+): void {
+  let activeCues = 0;
+  for (let i = 0; i < cues.length; i++) {
+    if (cues[i].active) activeCues += 1;
+  }
+  const crowded = activeCues > 12;
+
+  ctx.save();
+  for (let i = 0; i < cues.length; i++) {
+    const c = cues[i];
+    if (!c.active) continue;
+    const t = c.life / c.maxLife;
+    const alpha = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
+    const isFresh = !c.isBoss && c.freshMult >= 1.25;
+    const isMinor = !c.isBoss && !c.isCrystal && c.rarity < 0.45;
+    const fontSize = c.isBoss ? 34 : c.isCrystal ? 26 : c.rarity >= 0.45 ? 25 : c.rarity > 0 || isFresh ? 21 : 20;
+    const outline = c.isBoss ? 'rgb(122, 70, 4)' : isFresh ? 'rgb(6, 92, 74)' : 'rgb(8, 84, 146)';
+    const fill = c.isBoss
+      ? 'rgb(255, 236, 140)'
+      : isFresh
+        ? 'rgb(214, 255, 226)'
+        : c.rarity > 0
+          ? `hsl(${c.hue}, 100%, 92%)`
+          : '#ffffff';
+    const label = getCueLabel(c, fontSize, fill, outline);
+    if (!label) continue;
+
+    const settle = reducedMotion ? 1 : Math.min(1, c.life / 0.13);
+    const popIn = 1 + (c.isBoss ? 0.55 : 0.35) * (1 - settle) * (1 - settle);
+    // In a storm of pops, keep ordinary rewards small so the big ones stand out
+    const shrink = crowded && isMinor ? 15 / fontSize : 1;
+    const halfW = label.width * shrink * 0.5;
+    const x = Math.max(halfW, Math.min(worldWidth - halfW, c.x));
+    const w = label.width * shrink * popIn;
+    const h = label.height * shrink * popIn;
+    ctx.globalAlpha = alpha * (crowded && isMinor ? 0.8 : 1);
+    ctx.drawImage(label.ctx.canvas, x - w / 2, c.y - h / 2, w, h);
+  }
+  ctx.restore();
+}
+
 /** Warm sunset light over the sky while Bubble Fever runs, easing in and out */
 function drawFeverSky(ctx: CanvasRenderingContext2D, world: BubbleWorld): void {
   if (world.feverLeft <= 0) return;
@@ -1232,17 +1459,18 @@ export function renderBubbleWorld(
   drawRapidBeams(ctx, world.rapidBeams);
 
   // 4. Floating glossy bubbles
-  const blur = beginBlurLayer(world);
   for (let i = 0; i < world.bubbles.length; i++) {
     const bubble = world.bubbles[i];
+    // Fresh bubbles wait below the screen edge; skip them until some part can show
+    if (bubble.y - bubble.radius * 2 > world.height) continue;
     drawGlassyBubble(
       ctx,
       bank,
-      bubble,
+      world.bubbles,
+      i,
       world.time,
       bubble.id === options.hoveredBubbleId,
-      options.reducedMotion,
-      blur
+      options.reducedMotion
     );
   }
 
@@ -1254,48 +1482,7 @@ export function renderBubbleWorld(
   drawSkySpikes(ctx, bank, world.pins, options.reducedMotion);
 
   // 6. Sparkling droplet bursts & glass crack sparks
-  ctx.save();
-  for (let i = 0; i < world.droplets.length; i++) {
-    const p = world.droplets[i];
-    if (!p.active) continue;
-    const t = p.life / p.maxLife;
-    const alpha = (1 - t) * 0.94;
-    const r = Math.max(0.8, p.radius * (1 - t * 0.45));
-
-    if (p.shard) {
-      // Curved sliver of bubble film, bowed outward along its direction of travel
-      const heading = Math.atan2(p.vy, p.vx);
-      const bow = p.radius * 3;
-      const spread = 0.62 * (1 - t * 0.5);
-      const ox = p.x - Math.cos(heading) * bow;
-      const oy = p.y - Math.sin(heading) * bow;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(ox, oy, bow, heading - spread, heading + spread);
-      ctx.strokeStyle = `hsla(${p.hue}, 90%, 52%, ${alpha.toFixed(3)})`;
-      ctx.lineWidth = r * 1.15;
-      ctx.stroke();
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.9).toFixed(3)})`;
-      ctx.lineWidth = r * 0.45;
-      ctx.stroke();
-      continue;
-    }
-
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fillStyle = `hsla(${p.hue}, 95%, 76%, ${alpha.toFixed(3)})`;
-    ctx.fill();
-
-    ctx.strokeStyle = `hsla(${p.hue}, 78%, 42%, ${(alpha * 0.45).toFixed(3)})`;
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(p.x - r * 0.3, p.y - r * 0.3, Math.max(0.5, r * 0.34), 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-    ctx.fill();
-  }
-  ctx.restore();
+  drawDroplets(ctx, bank, world.droplets);
 
   // 7. Reworked Rapid sweeping aura reticle
   if (world.equippedMode === 'rapid' && world.modes.rapid > 0) {
@@ -1303,48 +1490,7 @@ export function renderBubbleWorld(
   }
 
   // 8. Crisp floating "+value" pop cues
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  let activeCues = 0;
-  for (let i = 0; i < world.cues.length; i++) {
-    if (world.cues[i].active) activeCues += 1;
-  }
-  const crowded = activeCues > 12;
-  for (let i = 0; i < world.cues.length; i++) {
-    const c = world.cues[i];
-    if (!c.active) continue;
-    const t = c.life / c.maxLife;
-    const alpha = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
-    const isFresh = !c.isBoss && c.freshMult >= 1.25;
-    const isMinor = !c.isBoss && !c.isCrystal && c.rarity < 0.45;
-    let fontSize = c.isBoss ? 34 : c.isCrystal ? 26 : c.rarity >= 0.45 ? 25 : c.rarity > 0 || isFresh ? 21 : 20;
-    // In a storm of pops, keep ordinary rewards small so the big ones stand out
-    if (crowded && isMinor) fontSize = 15;
-    const settle = options.reducedMotion ? 1 : Math.min(1, c.life / 0.13);
-    const scale = 1 + (c.isBoss ? 0.55 : 0.35) * (1 - settle) * (1 - settle);
-
-    ctx.save();
-    ctx.globalAlpha = alpha * (crowded && isMinor ? 0.8 : 1);
-    ctx.font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
-    const halfW = ctx.measureText(c.text).width * 0.5 + 6;
-    ctx.translate(Math.max(halfW, Math.min(world.width - halfW, c.x)), c.y);
-    ctx.scale(scale, scale);
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(2.5, fontSize * 0.15);
-    ctx.strokeStyle = c.isBoss ? 'rgb(122, 70, 4)' : isFresh ? 'rgb(6, 92, 74)' : 'rgb(8, 84, 146)';
-    ctx.strokeText(c.text, 0, 0);
-    ctx.fillStyle = c.isBoss
-      ? 'rgb(255, 236, 140)'
-      : isFresh
-        ? 'rgb(214, 255, 226)'
-        : c.rarity > 0
-          ? `hsl(${c.hue}, 100%, 92%)`
-          : '#ffffff';
-    ctx.fillText(c.text, 0, 0);
-    ctx.restore();
-  }
-  ctx.restore();
+  drawCues(ctx, world.cues, world.width, options.reducedMotion);
 
   drawFeverTitle(ctx, world, options.reducedMotion);
 

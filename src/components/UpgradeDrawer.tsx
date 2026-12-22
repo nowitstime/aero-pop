@@ -434,7 +434,8 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
             <h2 className="font-display text-lg font-bold tracking-tight text-[#053b66] whitespace-nowrap">
               Upgrades
             </h2>
-            <span className="font-display text-xs font-bold text-[#0d6aa8] tabular-nums whitespace-nowrap">
+            {/* Own layer: this number changes constantly and must not repaint the whole panel */}
+            <span className="font-display text-xs font-bold text-[#0d6aa8] tabular-nums whitespace-nowrap will-change-transform">
               {formatCompactNumber(progress.pops)} pops
             </span>
           </div>

@@ -40,8 +40,8 @@ export const FpsCounter: React.FC = () => {
   return (
     <div
       data-testid="fps-counter"
-      style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.5rem)' }}
-      className="pointer-events-none fixed left-2 z-50 rounded-md bg-[#06304f]/75 px-2 py-1 font-mono text-xs font-semibold text-white tabular-nums"
+      style={{ marginTop: 'env(safe-area-inset-top, 0px)' }}
+      className="pointer-events-none fixed top-[84px] right-4 sm:right-6 sm:top-[66px] z-50 rounded-md bg-[#06304f]/75 px-2 py-1 font-mono text-xs font-semibold text-white tabular-nums"
     >
       <span ref={textRef}>Measuring…</span>
     </div>
