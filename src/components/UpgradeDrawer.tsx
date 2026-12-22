@@ -15,6 +15,7 @@ import {
   getRapidBeams,
   getRapidFireRate,
   getRapidReach,
+  getSpikeBonusMultiplier,
   getSpikeCount,
   getSpikeRegrowSeconds,
   getSplashMaxHits,
@@ -189,6 +190,20 @@ function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
       </svg>
     );
   }
+  if (id === 'spikeBonus') {
+    return (
+      <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
+        <path
+          d="M12 1.8L14.2 9.8L22.2 12L14.2 14.2L12 22.2L9.8 14.2L1.8 12L9.8 9.8L12 1.8Z"
+          fill="#ffc83d"
+          stroke="#96540a"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+        <circle cx="12" cy="12" r="3.4" fill="#ffffff" stroke="#0a66a8" strokeWidth="1.2" />
+      </svg>
+    );
+  }
   if (id === 'streak') {
     return (
       <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
@@ -276,7 +291,8 @@ function getPassiveSummary(
   level: number,
   maxLevel: number,
   worldSize: { width: number; height: number },
-  rarityLevel: number
+  rarityLevel: number,
+  spikeLevel: number
 ): string {
   const isMax = level >= maxLevel;
   if (id === 'flow') {
@@ -316,6 +332,14 @@ function getPassiveSummary(
     return level >= CRYSTAL_UNLOCK_RARITY_LEVEL
       ? `Prism ${level} → ${level + 1} · ${pct}% Crystal Orbs`
       : `Prism ×${level} → ×${level + 1} spectrum value`;
+  }
+  if (id === 'spikeBonus') {
+    if (spikeLevel === 0) return 'Gold tips pay extra (needs Sky Spikes)';
+    if (level === 0) return 'Your pops turn spike tips gold for big pay';
+    const cur = `×${getSpikeBonusMultiplier(level).toFixed(1)}`;
+    return isMax
+      ? `Gold tips pay ${cur} (Max)`
+      : `Gold tips pay ${cur} → ×${getSpikeBonusMultiplier(level + 1).toFixed(1)}`;
   }
   if (id === 'streak') {
     const pct = (lv: number) => `${Number((getStreakMaxBonus(lv) * 100).toFixed(1))}%`;
@@ -627,7 +651,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
                         </span>
                       </div>
                       <p className="mt-0.5 truncate text-[11px] text-[#18608c]/85 tabular-nums leading-tight">
-                        {getPassiveSummary(id, level, cfg.maxLevel, worldSize, progress.upgrades.rarity)}
+                        {getPassiveSummary(id, level, cfg.maxLevel, worldSize, progress.upgrades.rarity, progress.upgrades.pins)}
                       </p>
                     </div>
 

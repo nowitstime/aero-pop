@@ -55,6 +55,7 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
     power: 0,
     rarity: 0,
     pins: 0,
+    spikeBonus: 0,
     streak: 0,
     bounty: 0,
     fever: 0,

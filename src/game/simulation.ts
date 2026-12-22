@@ -26,6 +26,10 @@ import {
   getRapidBeams,
   getRapidFireRate,
   getRapidReach,
+  getSpikeBonusMultiplier,
+  GOLD_BURST_HITS,
+  GOLD_BURST_RADIUS,
+  GOLD_TIP_SECONDS,
   getSpikeChargePerPop,
   getSpikeCount,
   getSpikeDamage,
@@ -158,6 +162,7 @@ export function syncSpikes(world: BubbleWorld): void {
       recoil: prev ? prev.recoil : 0,
       recoilV: prev ? prev.recoilV : 0,
       tips: Array.from({ length: SPIKE_TIP_COUNT }, (_, k) => prev?.tips[k] ?? 1),
+      goldTips: Array.from({ length: SPIKE_TIP_COUNT }, (_, k) => prev?.goldTips[k] ?? 0),
       flash: prev ? prev.flash : 0,
     };
     spike.x = clampToLane(spike, spike.x);
@@ -197,6 +202,23 @@ function chargeSpikesFromPop(world: BubbleWorld): void {
   bluntest.flash = Math.max(bluntest.flash, 0.4);
 }
 
+/** With Spike Bonus, each bubble the player pops turns one sharp tip gold */
+function gildSpikeTip(world: BubbleWorld): void {
+  if (world.upgrades.spikeBonus <= 0) return;
+  let plainest: SkySpike | null = null;
+  let fewestGold = SPIKE_TIP_COUNT;
+  for (const spike of world.pins) {
+    const gold = spike.goldTips.filter((left) => left > 0).length;
+    if (gold < fewestGold && spike.tips.some((tip, k) => tip >= 1 && spike.goldTips[k] <= 0)) {
+      fewestGold = gold;
+      plainest = spike;
+    }
+  }
+  if (!plainest) return;
+  const { tips, goldTips } = plainest;
+  goldTips[tips.findIndex((tip, k) => tip >= 1 && goldTips[k] <= 0)] = GOLD_TIP_SECONDS;
+}
+
 /** The next bubble due to rise past this spike inside its lane */
 function findSpikeTarget(world: BubbleWorld, spike: SkySpike): Bubble | null {
   const lookAhead = world.height * 0.34;
@@ -222,6 +244,9 @@ function stepSpikes(
 
   for (const spike of world.pins) {
     growSpikeTip(spike, growth);
+    for (let k = 0; k < spike.goldTips.length; k++) {
+      spike.goldTips[k] = Math.max(0, spike.goldTips[k] - dt);
+    }
 
     const armed = enableActivePlay && spike.tips.some((tip) => tip >= 1);
     const target = armed ? findSpikeTarget(world, spike) : null;
@@ -424,6 +449,10 @@ export function createInitialWorld(
     power: sanitizeNonNegInt(saved?.upgrades?.power, PASSIVE_UPGRADE_CONFIGS.power.maxLevel),
     rarity: sanitizeNonNegInt(saved?.upgrades?.rarity, PASSIVE_UPGRADE_CONFIGS.rarity.maxLevel),
     pins: sanitizeNonNegInt(saved?.upgrades?.pins, PASSIVE_UPGRADE_CONFIGS.pins.maxLevel),
+    spikeBonus: sanitizeNonNegInt(
+      saved?.upgrades?.spikeBonus,
+      PASSIVE_UPGRADE_CONFIGS.spikeBonus.maxLevel
+    ),
     streak: sanitizeNonNegInt(saved?.upgrades?.streak, PASSIVE_UPGRADE_CONFIGS.streak.maxLevel),
     bounty: sanitizeNonNegInt(saved?.upgrades?.bounty, PASSIVE_UPGRADE_CONFIGS.bounty.maxLevel),
     fever: sanitizeNonNegInt(saved?.upgrades?.fever, PASSIVE_UPGRADE_CONFIGS.fever.maxLevel),
@@ -634,7 +663,8 @@ function damageBubbleAtIndex(
   damage: number,
   rng: Rng,
   shockwaveRadius?: number,
-  isManual = true
+  isManual = true,
+  spikeBonus = 1
 ): {
   bubble: Bubble;
   popped: boolean;
@@ -658,7 +688,12 @@ function damageBubbleAtIndex(
   }
 
   world.bubbles.splice(index, 1);
-  const freshMult = getFreshCatchMultiplier(bubble.y, world.height, world.upgrades.fresh, isManual);
+  // Boss jackpots have their own bonuses, so gold spike tips leave them alone
+  const freshMult = isManual
+    ? getFreshCatchMultiplier(bubble.y, world.height, world.upgrades.fresh, true)
+    : wasBoss
+      ? 1
+      : spikeBonus;
   let basePayout = getBubblePayout(bubble, world.upgrades.value, freshMult);
   if (bubble.titan) {
     basePayout = getTitanPayout(world, bubble, bubble.titan.arrivalIncome, freshMult);
@@ -673,7 +708,10 @@ function damageBubbleAtIndex(
   const payout = Math.round(basePayout * getIncomeBoost(world));
   world.pops += payout;
   world.totalPopped += payout;
-  if (isManual) chargeSpikesFromPop(world);
+  if (isManual) {
+    chargeSpikesFromPop(world);
+    gildSpikeTip(world);
+  }
 
   // Minimalist air-breeze ripple pushing neighboring bubbles gently sideways
   applyPopBreeze(world, bubble.x, bubble.y, wasBoss ? 56 : wasCrystal ? 36 : 24);
@@ -698,7 +736,8 @@ function damageBubbleAtIndex(
     rng,
     shockwaveRadius,
     wasBoss,
-    freshMult
+    freshMult,
+    spikeBonus > 1
   );
   return { bubble, popped: true, payout, wasCrystal, wasBoss, damageRatio: 1 };
 }
@@ -906,6 +945,22 @@ function nudgeAroundSpike(spike: SkySpike, bubble: Bubble, dt: number): void {
   bubble.vx = Math.max(-110, Math.min(110, bubble.vx + side * overlap * 900 * dt));
 }
 
+/** Nearest bubble a gold burst can reach; bosses shrug it off */
+function findBurstTarget(world: BubbleWorld, x: number, y: number, excludeIds: number[]): number {
+  let best = -1;
+  let bestDist = GOLD_BURST_RADIUS;
+  for (let i = 0; i < world.bubbles.length; i++) {
+    const b = world.bubbles[i];
+    if (b.kind === 'boss' || b.pinImmuneTimer > 0 || excludeIds.includes(b.id)) continue;
+    const dist = Math.hypot(b.x - x, b.y - y) - b.radius;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = i;
+    }
+  }
+  return best;
+}
+
 /** Index of the sharp tip that pierces this bubble, or -1 when nothing sharp touches it */
 function findPiercingTip(spike: SkySpike, bubble: Bubble): number {
   const dx = bubble.x - spike.x;
@@ -916,9 +971,9 @@ function findPiercingTip(spike: SkySpike, bubble: Bubble): number {
 
   const coreHitR = bubble.radius + spike.reach * 0.45;
   const touchesCore = dSq <= coreHitR * coreHitR;
-  const tipHitR = bubble.radius + 3;
+  const tipHitR = touchesCore ? Infinity : bubble.radius + 3;
   let best = -1;
-  let bestSq = touchesCore ? Infinity : tipHitR * tipHitR;
+  let bestSq = Infinity;
 
   for (let k = 0; k < spike.tips.length; k++) {
     if (spike.tips[k] < 1) continue;
@@ -926,7 +981,11 @@ function findPiercingTip(spike: SkySpike, bubble: Bubble): number {
     const tdx = dx - Math.cos(tipAngle) * spike.reach;
     const tdy = dy - Math.sin(tipAngle) * spike.reach;
     const tSq = tdx * tdx + tdy * tdy;
-    if (tSq <= bestSq) {
+    if (tSq > tipHitR * tipHitR) continue;
+    // Of the tips that reach, gold ones strike first
+    const isGold = spike.goldTips[k] > 0;
+    const bestIsGold = best !== -1 && spike.goldTips[best] > 0;
+    if (best === -1 || (isGold && !bestIsGold) || (isGold === bestIsGold && tSq < bestSq)) {
       bestSq = tSq;
       best = k;
     }
@@ -1117,6 +1176,7 @@ export function stepWorld(
   const driftScale = reducedMotion ? 0.72 : 1;
   const swayScale = reducedMotion ? 0.25 : 1;
   const spikeDamage = getSpikeDamage(world.upgrades.pins, world.upgrades.power);
+  const goldBursts: Array<{ x: number; y: number; bonus: number }> = [];
   let hasActiveBoss = false;
   let hasActiveTitan = false;
 
@@ -1159,14 +1219,19 @@ export function stepWorld(
           continue;
         }
 
+        const bonus = spike.goldTips[tip] > 0
+          ? getSpikeBonusMultiplier(world.upgrades.spikeBonus)
+          : 1;
+        if (bonus > 1) goldBursts.push({ x: spike.x, y: spike.y, bonus });
         spike.tips[tip] = 0;
+        spike.goldTips[tip] = 0;
         spike.flash = 1;
         spike.spinBoost = 3.2;
         // The hit knocks the spike back; it springs home again
         spike.recoilV -= Math.min(110, b.radius * 2.4);
         spike.vx += (b.x >= spike.x ? -1 : 1) * 40;
 
-        const dmgRes = damageBubbleAtIndex(world, i, spikeDamage, rng, undefined, false);
+        const dmgRes = damageBubbleAtIndex(world, i, spikeDamage, rng, undefined, false, bonus);
         const out = recordPopOutcome(dmgRes, soundEvents, true, 'pinDeflect');
         poppedCount += out.popped;
         crackedCount += out.cracked;
@@ -1193,6 +1258,23 @@ export function stepWorld(
     if (b.y + b.radius * 1.2 < -8) {
       if (b.titan) valueEarned += payForEscapedTitan(world, b, b.titan.arrivalIncome);
       world.bubbles.splice(i, 1);
+    }
+  }
+
+  // Gold tips burst, popping their nearest neighbours too
+  for (const burst of goldBursts) {
+    const caughtIds: number[] = [];
+    for (let hit = 0; hit < GOLD_BURST_HITS; hit++) {
+      const idx = findBurstTarget(world, burst.x, burst.y, caughtIds);
+      if (idx === -1) break;
+      caughtIds.push(world.bubbles[idx].id);
+      const dmgRes = damageBubbleAtIndex(world, idx, spikeDamage, rng, undefined, false, burst.bonus);
+      const out = recordPopOutcome(dmgRes, soundEvents, true, 'pinDeflect');
+      poppedCount += out.popped;
+      crackedCount += out.cracked;
+      valueEarned += out.valueEarned;
+      if (out.crystalShattered) crystalShattered = true;
+      if (out.rarity > highestRarity) highestRarity = out.rarity;
     }
   }
 
@@ -1560,7 +1642,7 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.totalPopped = 0;
   world.cachedLevel = 1;
   world.cachedTotalPopped = 0;
-  world.upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 };
+  world.upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 };
   world.modes = { rapid: 0, splash: 0, chain: 0 };
   world.equippedMode = 'tap';
   world.spawnTimer = 0.4;

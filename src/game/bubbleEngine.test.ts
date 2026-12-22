@@ -171,7 +171,7 @@ test('Crystals are gated behind Prism Rarity Lv 3+ and HP stays above Pop Power'
   const earlyWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 2, pins: 0, streak: 0, bounty: 0, fever: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 2, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   for (let i = 0; i < 120; i++) {
@@ -191,7 +191,7 @@ test('Crystals are gated behind Prism Rarity Lv 3+ and HP stays above Pop Power'
   const crystalWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 0, streak: 0, bounty: 0, fever: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   crystalWorld.bubbles = [makeBubble(1, 500, 400, { kind: 'crystal', hp: 3, baseValue: 10 })];
@@ -222,7 +222,7 @@ test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay
   const lockedWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 4, pins: 0, streak: 0, bounty: 0, fever: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 4, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   lockedWorld.bossTimer = 0.01;
@@ -232,7 +232,7 @@ test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay
   const bossWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 5, pins: 0, streak: 0, bounty: 0, fever: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 5, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   bossWorld.bubbles = [];
@@ -276,7 +276,7 @@ test('Fresh Catch rewards low manual pops, ignores passive Sky Spikes, and empty
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 10, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 10, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   world.bubbles = [
@@ -421,7 +421,7 @@ test('enableActivePlay=false prevents Splash, Chain, Rapid, Spikes, and Bosses f
     1440,
     900,
     {
-      upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 10, streak: 0, bounty: 0, fever: 0 },
+      upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 10, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
       modes: { rapid: 1, splash: 1, chain: 8 },
       equippedMode: 'chain',
     },
@@ -528,12 +528,12 @@ test('buyPassiveUpgrade, buyOrUpgradeMode, equipMode, and resetWorldProgress wor
   assert.ok(world.bubbles.every((b) => b.id !== 999), 'old endgame bubbles must be cleared');
 });
 
-function createSpikeWorld(pins: number, power = 0) {
+function createSpikeWorld(pins: number, power = 0, spikeBonus = 0) {
   const rng = createSeededRng(55);
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power, rarity: 0, pins, streak: 0, bounty: 0, fever: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power, rarity: 0, pins, spikeBonus, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   world.spawnTimer = 99;
@@ -588,12 +588,49 @@ test("The player's pops regrow used-up tips on the bluntest Sky Spike", () => {
   assert.deepEqual(world.pins[0].tips, [0, 1, 1, 1]);
 });
 
+test('Spike Bonus pays only on tips turned gold by hand pops, and gold wears off', () => {
+  const earnFromSpike = (seconds: number, popByHand: boolean) => {
+    const { world, rng } = createSpikeWorld(1, 0, 15);
+    if (popByHand) {
+      world.bubbles = [makeBubble(1, 700, 700)];
+      popBubbleAt(world, 700, 700, rng);
+    }
+    world.bubbles = [];
+    for (let t = 0; t < seconds; t += 0.05) stepWorld(world, 0.05, rng, true);
+    const spike = world.pins[0];
+    world.bubbles = [makeBubble(2, spike.x, spike.y + 20, { baseValue: 10 })];
+    let earned = 0;
+    for (let i = 0; i < 10; i++) earned += stepWorld(world, 0.03, rng, true).valueEarned;
+    return earned;
+  };
+  assert.equal(earnFromSpike(0, true), 120);
+  assert.equal(earnFromSpike(0, false), 10);
+  assert.equal(earnFromSpike(2.5, true), 10);
+});
+
+test('A gold tip bursts nearby bubbles but leaves bosses alone', () => {
+  const { world, rng } = createSpikeWorld(1, 0, 1);
+  const spike = world.pins[0];
+  spike.goldTips.fill(2);
+  const boss = makeBubble(9, spike.x, spike.y + 110, { kind: 'boss', hp: 50, vy: 0 });
+  world.bubbles = [
+    makeBubble(1, spike.x, spike.y + 20, { vy: 0 }),
+    makeBubble(2, spike.x + 100, spike.y, { vy: 0 }),
+    makeBubble(3, spike.x - 100, spike.y, { vy: 0 }),
+    makeBubble(4, spike.x + 400, spike.y, { vy: 0 }),
+    boss,
+  ];
+  stepWorld(world, 0.01, rng, true);
+  assert.deepEqual(world.bubbles.map((b) => b.id), [4, 9]);
+  assert.equal(boss.hp, 50);
+});
+
 test('higher-value spectrum bubbles remain smaller', () => {
   const rng = createSeededRng(101);
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 10, pins: 0, streak: 0, bounty: 0, fever: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 10, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   let commonSum = 0;
@@ -619,7 +656,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
   const infState = computeProgressState(
     Infinity,
     Infinity,
-    { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 },
+    { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
     { rapid: 0, splash: 0, chain: 0 },
     'tap'
   );
@@ -654,7 +691,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
       [LEGACY_STORAGE_V4]: JSON.stringify({
         pops: 120,
         totalPopped: 80,
-        upgrades: { pins: 4, streak: 0, bounty: 0, fever: 0 },
+        upgrades: { pins: 4, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
         modes: { splash: 3 },
         equippedMode: 'ricochet',
       }),
@@ -682,7 +719,7 @@ test('resizeWorld clamps bubble positions and re-syncs Sky Spikes', () => {
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 6, streak: 0, bounty: 0, fever: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 6, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   world.bubbles = [makeBubble(1, 1400, 400, { radius: 30 })];
@@ -725,7 +762,7 @@ test('a crystal surviving a Sky Spike plays the deflect sound', () => {
   const world = createInitialWorld(
     800,
     700,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 1, streak: 0, bounty: 0, fever: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 1, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   world.bubbles = [makeBubble(1, world.pins[0].x, world.pins[0].y, { hp: 50 })];
@@ -749,7 +786,7 @@ test('adoptSavedProgress takes upgrades from another tab and keeps unsaved pops'
     {
       pops: 978,
       totalPopped: 1000,
-      upgrades: { flow: 0, value: 1, fresh: 0, power: 0, rarity: 0, pins: 2, streak: 0, bounty: 0, fever: 0 },
+      upgrades: { flow: 0, value: 1, fresh: 0, power: 0, rarity: 0, pins: 2, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
       modes: { rapid: 0, splash: 0, chain: 0 },
       equippedMode: 'tap',
     },
@@ -799,6 +836,7 @@ function createBoostWorld(upgrades: { streak?: number; bounty?: number; fever?: 
         power: 0,
         rarity,
         pins: 0,
+        spikeBonus: 0,
         streak: 0,
         bounty: 0,
         fever: 0,
@@ -891,7 +929,7 @@ function createTitanWorld(rapid: number) {
     390,
     844,
     {
-      upgrades: { flow: 0, value: 0, fresh: 0, power: 10, rarity: 10, pins: 0, streak: 0, bounty: 0, fever: 0 },
+      upgrades: { flow: 0, value: 0, fresh: 0, power: 10, rarity: 10, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
       modes: { rapid, splash: 0, chain: 5 },
     },
     rng
@@ -1007,7 +1045,7 @@ test('adoptSavedProgress clears active Fever, Streak, and recentIncome on a rese
     {
       pops: 0,
       totalPopped: 0,
-      upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 },
+      upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
       modes: { rapid: 0, splash: 0, chain: 0 },
       equippedMode: 'tap',
     },
