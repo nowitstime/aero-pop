@@ -2,7 +2,6 @@ import { createInitialWorld, popBubbleAt, stepWorld, type BubbleWorld, type Rng 
 import { renderBubbleWorld } from './bubbleRenderer';
 import type { FrameClock, ScreenCounts } from './frameClock';
 import { describeStutters, summarizeRun, type FrameSample, type PerfRun } from './perfReport';
-import { createWebglProbe, type WebglProbe } from './webglProbe';
 
 const RECORD_MS = 20_000;
 const WARM_UP_MS = 700;
@@ -31,12 +30,12 @@ export interface SpeedTest extends PerfSession {
   dispose(): void;
 }
 
-function describeDevice(clock: FrameClock, width: number, height: number, dpr: number, gpuName: string): string {
+function describeDevice(clock: FrameClock, width: number, height: number, dpr: number): string {
   const installed = window.matchMedia('(display-mode: standalone)').matches;
   return [
     `Build ${__APP_BUILD_ID__}, clock ${clock.kind}, ${installed ? 'installed app' : 'browser tab'}`,
     `World ${width}x${height}, drawn at ${dpr}x, screen ratio ${window.devicePixelRatio}, cores ${navigator.hardwareConcurrency}`,
-    `GPU ${gpuName}`,
+    clock.gpuName ? `WebGL on ${clock.gpuName}` : 'Normal canvas, no WebGL',
     navigator.userAgent,
     'Pairs are median/95th percentile in ms',
   ].join('\n');
@@ -60,12 +59,9 @@ export function createPlayRecording(world: BubbleWorld, dpr: number): PlayRecord
       samples.push(sample);
       if (sample.at - startedAt < RECORD_MS) return null;
       const run: PerfRun = { name: 'Play', samples, screenStart, screenEnd: clock.getScreenCounts() };
-      const probe = createWebglProbe();
-      const gpuName = probe?.gpuName ?? 'unknown';
-      probe?.dispose();
       return [
         'Aero Pop play recording',
-        describeDevice(clock, world.width, world.height, dpr, gpuName),
+        describeDevice(clock, world.width, world.height, dpr),
         summarizeRun(run),
         describeStutters(samples),
       ].join('\n');
@@ -124,7 +120,6 @@ const SCENES: Scene[] = [
     },
   },
 ];
-const WEBGL_SCENE = 'WebGL sprites';
 
 export function createSpeedTest(width: number, height: number): SpeedTest {
   let rng = createSeededRng(5);
@@ -145,8 +140,6 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
   for (let i = 0; i < 1200; i++) stepWorld(fullSky, 1 / 60, rng, false, false);
   let world = fullSky;
 
-  const probe: WebglProbe | null = createWebglProbe();
-  const sceneCount = SCENES.length + (probe ? 1 : 0);
   const reports: string[] = [];
   let sceneIndex = 0;
   let sceneStart = 0;
@@ -161,7 +154,7 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
 
   return {
     kind: 'test',
-    getStatus: () => `Speed test · ${Math.min(sceneIndex + 1, sceneCount)} of ${sceneCount}`,
+    getStatus: () => `Speed test · ${Math.min(sceneIndex + 1, SCENES.length)} of ${SCENES.length}`,
     frame(now, clock, dpr) {
       const start = performance.now();
       if (sceneStart === 0) {
@@ -171,7 +164,7 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
         world = structuredClone(fullSky);
         rng = createSeededRng(9);
         nextPop = now + WARM_UP_MS / 2;
-        setMenusHidden(Boolean(SCENES[sceneIndex]?.hideMenus));
+        setMenusHidden(Boolean(SCENES[sceneIndex].hideMenus));
       }
       stepWorld(world, (now - lastNow) / 1000, rng, true, false);
       lastNow = now;
@@ -184,16 +177,9 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
 
       const scene = SCENES[sceneIndex];
       const simDone = performance.now();
-      let drawDone: number;
-      if (scene || !probe) {
-        scene?.draw(clock, world, dpr);
-        drawDone = performance.now();
-        clock.present();
-      } else {
-        const bitmap = probe.draw(world, Math.round(width * dpr), Math.round(height * dpr));
-        drawDone = performance.now();
-        clock.presentBitmap(bitmap);
-      }
+      scene.draw(clock, world, dpr);
+      const drawDone = performance.now();
+      clock.present();
 
       if (now - sceneStart >= WARM_UP_MS) {
         if (samples.length === 0) screenStart = clock.getScreenCounts();
@@ -211,7 +197,7 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
 
       reports.push(
         summarizeRun({
-          name: scene?.name ?? WEBGL_SCENE,
+          name: scene.name,
           samples,
           screenStart,
           screenEnd: clock.getScreenCounts(),
@@ -220,16 +206,15 @@ export function createSpeedTest(width: number, height: number): SpeedTest {
       sceneIndex += 1;
       sceneStart = 0;
       samples = [];
-      if (sceneIndex < sceneCount) return null;
+      if (sceneIndex < SCENES.length) return null;
       return [
         'Aero Pop speed test',
-        describeDevice(clock, width, height, dpr, probe?.gpuName ?? 'no WebGL'),
+        describeDevice(clock, width, height, dpr),
         ...reports,
       ].join('\n');
     },
     dispose() {
       setMenusHidden(false);
-      probe?.dispose();
     },
   };
 }

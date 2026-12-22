@@ -15,6 +15,7 @@ import {
   type SkySpike,
   type SplashWave,
 } from './bubbleEngine';
+import { markRepainted, type DrawContext } from './drawContext';
 
 export interface RenderOptions {
   hoveredBubbleId: number | null;
@@ -44,6 +45,11 @@ interface BubbleSpriteBank {
   spikeTip: HTMLCanvasElement;
   spikeFacets: HTMLCanvasElement;
   spikeCore: HTMLCanvasElement;
+  spikeGlow: HTMLCanvasElement;
+  /** Glow around a boss, one per spectrum stop */
+  bossAura: HTMLCanvasElement[];
+  bossPrism: HTMLCanvasElement;
+  bossHeart: HTMLCanvasElement;
 }
 
 interface BokehMote {
@@ -452,11 +458,69 @@ function createShardStrip(): HTMLCanvasElement {
   return off;
 }
 
+const GLOW_SPRITE_RADIUS = 64;
+
+/** Round glow; its colours run from `innerRatio` of the radius out to the edge */
+function createGlowSprite(innerRatio: number, stops: [number, string][]): HTMLCanvasElement {
+  const r = GLOW_SPRITE_RADIUS;
+  const off = document.createElement('canvas');
+  off.width = r * 2;
+  off.height = r * 2;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  const glow = ctx.createRadialGradient(r, r, r * innerRatio, r, r, r);
+  for (const [offset, color] of stops) glow.addColorStop(offset, color);
+  ctx.beginPath();
+  ctx.arc(r, r, r, 0, Math.PI * 2);
+  ctx.fillStyle = glow;
+  ctx.fill();
+  return off;
+}
+
+/** Boss glow, in boss radii */
+const BOSS_AURA_START = 0.7;
+const BOSS_AURA_REACH = 1.85;
+
+const BOSS_PRISM_HALF = 64;
+/** Outer corner of the prism facets in sprite pixels */
+const BOSS_PRISM_RADIUS = 60;
+
+/** Octagonal prism sheen inside a boss */
+function createBossPrismSprite(): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = BOSS_PRISM_HALF * 2;
+  off.height = BOSS_PRISM_HALF * 2;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+  ctx.translate(BOSS_PRISM_HALF, BOSS_PRISM_HALF);
+  const sides = 8;
+  const outer = BOSS_PRISM_RADIUS;
+  const inner = outer * (0.5 / 0.84);
+  for (let i = 0; i < sides; i++) {
+    const a0 = (i * Math.PI * 2) / sides;
+    const a1 = ((i + 1) * Math.PI * 2) / sides;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a0) * inner, Math.sin(a0) * inner);
+    ctx.lineTo(Math.cos(a0) * outer, Math.sin(a0) * outer);
+    ctx.lineTo(Math.cos(a1) * outer, Math.sin(a1) * outer);
+    ctx.lineTo(Math.cos(a1) * inner, Math.sin(a1) * inner);
+    ctx.closePath();
+    ctx.fillStyle =
+      i % 2 === 0 ? `hsla(${(48 + i * 14) % 360}, 92%, 90%, 0.14)` : 'rgba(255, 255, 255, 0.06)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+    // 0.85 pixels wide at the usual boss size
+    ctx.lineWidth = 2.3;
+    ctx.stroke();
+  }
+  return off;
+}
+
 function getSpectrumStop(hue: number): number {
   return Math.round(((((hue % 360) + 360) % 360) / 360) * SPECTRUM_STOPS) % SPECTRUM_STOPS;
 }
 
-export function getSpriteBank(): BubbleSpriteBank {
+function getSpriteBank(): BubbleSpriteBank {
   if (cachedBank) return cachedBank;
   const spectrum: HTMLCanvasElement[] = [];
   for (let i = 0; i < SPECTRUM_STOPS; i++) {
@@ -478,12 +542,39 @@ export function getSpriteBank(): BubbleSpriteBank {
     spikeTip: createSpikeTipSprite(),
     spikeFacets: createSpikeFacetsSprite(),
     spikeCore: createSpikeCoreSprite(),
+    spikeGlow: createGlowSprite(0.19, [
+      [0, 'rgba(255, 255, 255, 0.85)'],
+      [1, 'rgba(150, 240, 255, 0)'],
+    ]),
+    bossAura: spectrum.map((_, i) =>
+      createGlowSprite(BOSS_AURA_START / BOSS_AURA_REACH, [
+        [0, 'rgba(255, 240, 168, 0.56)'],
+        [0.5, `hsla(${(i / SPECTRUM_STOPS) * 360}, 98%, 74%, 0.28)`],
+        [1, 'rgba(255, 255, 255, 0)'],
+      ])
+    ),
+    bossPrism: createBossPrismSprite(),
+    bossHeart: createGlowSprite(0, [
+      [0, 'rgba(255, 255, 255, 0.62)'],
+      [0.5, 'hsla(48, 95%, 80%, 0.28)'],
+      [1, 'rgba(255, 255, 255, 0)'],
+    ]),
   };
   return cachedBank;
 }
 
+/** Every picture that never changes, for packing into one WebGL texture */
+export function getStaticSprites(): HTMLCanvasElement[] {
+  return Object.values(getSpriteBank()).flat();
+}
+
+/** Pictures repainted now and then: kept in normal memory, where painting and copying them is quick */
+function createLabelContext(): CanvasRenderingContext2D | null {
+  return document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+}
+
 function drawAeroLightRays(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   width: number,
   height: number,
   time: number,
@@ -512,7 +603,7 @@ function drawAeroLightRays(
 }
 
 function drawSkyBokeh(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   width: number,
   height: number,
   time: number,
@@ -532,6 +623,95 @@ function drawSkyBokeh(
     ctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
     ctx.fill();
   }
+}
+
+/** Pixels per CSS pixel in a label; leaves room for the pop-in overshoot on sharp screens */
+const LABEL_SCALE = 2.5;
+
+interface Label {
+  ctx: CanvasRenderingContext2D;
+  key: string;
+  /** Size in CSS pixels */
+  width: number;
+  height: number;
+}
+
+interface LabelPainting {
+  width: number;
+  height: number;
+  /** Paints around (0, 0), the middle of the label */
+  paint(): void;
+}
+
+/** Text is slow to draw, so each owner paints its label once and reuses it until `key` changes */
+const ownedLabels = new WeakMap<object, Label>();
+/** Labels whose text never changes, by text */
+const fixedLabels = new Map<string, Label>();
+
+function getLabel(
+  owner: object | string,
+  key: string,
+  prepare: (ctx: CanvasRenderingContext2D) => LabelPainting
+): Label | null {
+  let label = typeof owner === 'string' ? fixedLabels.get(owner) : ownedLabels.get(owner);
+  if (label?.key === key) return label;
+  if (!label) {
+    const ctx = createLabelContext();
+    if (!ctx) return null;
+    label = { ctx, key, width: 0, height: 0 };
+    if (typeof owner === 'string') fixedLabels.set(owner, label);
+    else ownedLabels.set(owner, label);
+  }
+
+  const { ctx } = label;
+  const { width, height, paint } = prepare(ctx);
+  label.key = key;
+  label.width = width;
+  label.height = height;
+  // Resizing also clears the canvas and resets its state
+  ctx.canvas.width = Math.ceil(width * LABEL_SCALE);
+  ctx.canvas.height = Math.ceil(height * LABEL_SCALE);
+  ctx.scale(LABEL_SCALE, LABEL_SCALE);
+  ctx.translate(width / 2, height / 2);
+  paint();
+  markRepainted(ctx.canvas);
+  return label;
+}
+
+interface TextStyle {
+  fontSize: number;
+  outlineWidth: number;
+  outline: string;
+  fill: string;
+}
+
+function getTextLabel(owner: object | string, text: string, style: TextStyle): Label | null {
+  const { fontSize, outlineWidth, outline, fill } = style;
+  return getLabel(owner, `${text}|${fontSize}|${fill}|${outline}`, (ctx) => {
+    const font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
+    ctx.font = font;
+    return {
+      width: Math.ceil(ctx.measureText(text).width + 8 + outlineWidth),
+      height: Math.ceil(fontSize * 1.35 + outlineWidth),
+      paint() {
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = outlineWidth;
+        ctx.strokeStyle = outline;
+        ctx.strokeText(text, 0, 0);
+        ctx.fillStyle = fill;
+        ctx.fillText(text, 0, 0);
+      },
+    };
+  });
+}
+
+function drawLabel(ctx: DrawContext, label: Label, x: number, y: number, scale = 1): void {
+  const w = label.width * scale;
+  const h = label.height * scale;
+  ctx.drawImage(label.ctx.canvas, x - w / 2, y - h / 2, w, h);
 }
 
 function drawHpBadge(ctx: CanvasRenderingContext2D, text: string, y: number, r: number, warm: boolean): void {
@@ -563,7 +743,7 @@ function isDurable(bubble: Bubble): boolean {
 
 /** Swaps the sharp bubbles behind a durable orb for their blurred copies */
 function blurBehindOrb(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   bank: BubbleSpriteBank,
   bubbles: Bubble[],
   index: number,
@@ -661,38 +841,40 @@ const ORB_MARKS_SCALE = 2;
 const ORB_MARKS_HUE_STEP = 30;
 
 interface OrbMarks {
-  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
   key: string;
 }
 
 /** Cracks and health marks take many strokes, so each orb paints them once per hit and then reuses them */
 const orbMarks = new WeakMap<Bubble, OrbMarks>();
 
-function getOrbMarks(bubble: Bubble, liveHue: number): HTMLCanvasElement {
+function getOrbMarks(bubble: Bubble, liveHue: number): HTMLCanvasElement | null {
   const hue = Math.round(liveHue / ORB_MARKS_HUE_STEP) * ORB_MARKS_HUE_STEP;
   const key = `${bubble.hp}|${bubble.maxHp}|${bubble.radius}|${hue}`;
   let marks = orbMarks.get(bubble);
-  if (marks?.key === key) return marks.canvas;
+  if (marks?.key === key) return marks.ctx.canvas;
   if (!marks) {
-    marks = { canvas: document.createElement('canvas'), key };
+    const ctx = createLabelContext();
+    if (!ctx) return null;
+    marks = { ctx, key };
     orbMarks.set(bubble, marks);
   }
   marks.key = key;
-  const { canvas } = marks;
+  const { ctx } = marks;
+  const { canvas } = ctx;
   // Setting the size also clears the canvas and resets its state
   canvas.width = Math.ceil(bubble.radius * 2 * ORB_MARKS_SCALE);
   canvas.height = canvas.width;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return canvas;
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(ORB_MARKS_SCALE, ORB_MARKS_SCALE);
   paintOrbMarks(ctx, bubble, bubble.radius, hue);
+  markRepainted(canvas);
   return canvas;
 }
 
 /** Durable orb in frosted glass: a shared glass sprite with the orb's own damage and health on top */
 function drawFrostedOrb(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   bank: BubbleSpriteBank,
   bubble: Bubble,
   r: number,
@@ -703,7 +885,8 @@ function drawFrostedOrb(
   ctx.globalAlpha = 1 - damageRatio * 0.3;
   ctx.drawImage(bank.frost[getSpectrumStop(liveHue)], -half, -half, half * 2, half * 2);
   ctx.globalAlpha = 1;
-  ctx.drawImage(getOrbMarks(bubble, liveHue), -r, -r, r * 2, r * 2);
+  const marks = getOrbMarks(bubble, liveHue);
+  if (marks) ctx.drawImage(marks, -r, -r, r * 2, r * 2);
 }
 
 function paintOrbMarks(ctx: CanvasRenderingContext2D, bubble: Bubble, r: number, liveHue: number): void {
@@ -811,7 +994,8 @@ function paintOrbMarks(ctx: CanvasRenderingContext2D, bubble: Bubble, r: number,
  * golden-prismatic orbital rings, 4 orbiting crown glints, outer HP gauge, and badge.
  */
 function drawBossOverlay(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
+  bank: BubbleSpriteBank,
   bubble: Bubble,
   r: number,
   liveHue: number,
@@ -822,14 +1006,8 @@ function drawBossOverlay(
   const spinB = reducedMotion ? -0.4 : -time * 1.1;
 
   // Radiant golden-prism ambient aura
-  const aura = ctx.createRadialGradient(0, 0, r * 0.7, 0, 0, r * 1.85);
-  aura.addColorStop(0, 'rgba(255, 240, 168, 0.56)');
-  aura.addColorStop(0.5, `hsla(${liveHue}, 98%, 74%, 0.28)`);
-  aura.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.85, 0, Math.PI * 2);
-  ctx.fillStyle = aura;
-  ctx.fill();
+  const auraR = r * BOSS_AURA_REACH;
+  ctx.drawImage(bank.bossAura[getSpectrumStop(liveHue)], -auraR, -auraR, auraR * 2, auraR * 2);
 
   // Counter-rotating tilted orbital rings
   ctx.save();
@@ -864,43 +1042,15 @@ function drawBossOverlay(
 
   // Preserved inner octagonal prism sheen for Sovereign Bosses
   const innerR = r * 0.94;
+  const prismHalf = innerR * 0.84 * (BOSS_PRISM_HALF / BOSS_PRISM_RADIUS);
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(0, 0, innerR * 0.95, 0, Math.PI * 2);
-  ctx.clip();
-
-  const sides = 8;
-  const outerF = innerR * 0.84;
-  const innerF = innerR * 0.5;
-  const phase = bubble.crackSeed + (reducedMotion ? 0 : Math.sin(time * 0.5 + bubble.id) * 0.08);
-  for (let i = 0; i < sides; i++) {
-    const a0 = phase + (i * Math.PI * 2) / sides;
-    const a1 = phase + ((i + 1) * Math.PI * 2) / sides;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a0) * innerF, Math.sin(a0) * innerF);
-    ctx.lineTo(Math.cos(a0) * outerF, Math.sin(a0) * outerF);
-    ctx.lineTo(Math.cos(a1) * outerF, Math.sin(a1) * outerF);
-    ctx.lineTo(Math.cos(a1) * innerF, Math.sin(a1) * innerF);
-    ctx.closePath();
-    ctx.fillStyle =
-      i % 2 === 0 ? `hsla(${(48 + i * 14) % 360}, 92%, 90%, 0.14)` : 'rgba(255, 255, 255, 0.06)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
-  }
+  ctx.rotate(bubble.crackSeed + (reducedMotion ? 0 : Math.sin(time * 0.5 + bubble.id) * 0.08));
+  ctx.drawImage(bank.bossPrism, -prismHalf, -prismHalf, prismHalf * 2, prismHalf * 2);
+  ctx.restore();
 
   const heartPulse = reducedMotion ? 1 : 0.92 + 0.12 * Math.sin(time * 2.6 + bubble.id);
   const heartR = innerR * 0.4 * heartPulse;
-  const heartGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, heartR);
-  heartGrad.addColorStop(0, 'rgba(255, 255, 255, 0.62)');
-  heartGrad.addColorStop(0.5, 'hsla(48, 95%, 80%, 0.28)');
-  heartGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.beginPath();
-  ctx.arc(0, 0, heartR, 0, Math.PI * 2);
-  ctx.fillStyle = heartGrad;
-  ctx.fill();
-  ctx.restore();
+  ctx.drawImage(bank.bossHeart, -heartR, -heartR, heartR * 2, heartR * 2);
 
   // Outer golden-prism HP gauge wrapping around the boss orb
   const ratio = Math.max(0, Math.min(1, bubble.hp / Math.max(1, bubble.maxHp)));
@@ -918,7 +1068,16 @@ function drawBossOverlay(
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  drawHpBadge(ctx, String(bubble.hp), r * 1.22, r * 1.05, true);
+  const badgeSize = Math.round(bubble.radius * 1.05);
+  const badge = getLabel(bubble, `badge|${bubble.hp}|${badgeSize}`, (labelCtx) => {
+    const fontSize = Math.max(10, Math.round(badgeSize * 0.27));
+    return {
+      width: String(bubble.hp).length * fontSize + 20,
+      height: fontSize + 12,
+      paint: () => drawHpBadge(labelCtx, String(bubble.hp), 0, badgeSize, true),
+    };
+  });
+  if (badge) drawLabel(ctx, badge, 0, r * 1.22);
 }
 
 const BOSS_NAMES = ['Aurelia', 'Solara', 'Halcyon', 'Prisma', 'Zephyra', 'Lumina'];
@@ -926,27 +1085,23 @@ const BOSS_NAMES = ['Aurelia', 'Solara', 'Halcyon', 'Prisma', 'Zephyra', 'Lumina
 const TITAN_NAMES = ['Dreadmaw', 'Malgrath', 'Vexoth', 'Nocthar', 'Ruinor', 'Skarn'];
 
 /** Small name tag floating above the boss, drawn after all bubbles so nothing covers it */
-function drawBossName(ctx: CanvasRenderingContext2D, bubble: Bubble, worldWidth: number): void {
+function drawBossName(ctx: DrawContext, bubble: Bubble, worldWidth: number): void {
   const names = bubble.titan ? TITAN_NAMES : BOSS_NAMES;
   const name = names[bubble.id % names.length];
-  ctx.save();
-  ctx.font = `700 ${bubble.titan ? 12 : 15}px "Outfit", "Segoe UI", sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const halfW = ctx.measureText(name).width * 0.5 + 8;
+  const label = getTextLabel(name, name, {
+    fontSize: bubble.titan ? 12 : 15,
+    outlineWidth: bubble.titan ? 5 : 4,
+    outline: bubble.titan ? 'rgba(196, 12, 24, 0.95)' : 'rgba(92, 54, 4, 0.82)',
+    fill: bubble.titan ? '#ffffff' : '#fff3b8',
+  });
+  if (!label) return;
+  const halfW = label.width / 2;
   const x = Math.max(halfW, Math.min(worldWidth - halfW, bubble.x));
-  const y = bubble.y - bubble.radius * 1.42 - 12;
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = bubble.titan ? 5 : 4;
-  ctx.strokeStyle = bubble.titan ? 'rgba(196, 12, 24, 0.95)' : 'rgba(92, 54, 4, 0.82)';
-  ctx.strokeText(name, x, y);
-  ctx.fillStyle = bubble.titan ? '#ffffff' : '#fff3b8';
-  ctx.fillText(name, x, y);
-  ctx.restore();
+  drawLabel(ctx, label, x, bubble.y - bubble.radius * 1.42 - 12);
 }
 
 /** First instants of a pop: the bubble swells and thins out behind a quick white flash */
-function drawPopBurst(ctx: CanvasRenderingContext2D, bank: BubbleSpriteBank, ring: PopRing): void {
+function drawPopBurst(ctx: DrawContext, bank: BubbleSpriteBank, ring: PopRing): void {
   const t = ring.life / 0.11;
   if (ring.burstRadius <= 0 || t >= 1) return;
   const fade = 1 - t;
@@ -961,7 +1116,7 @@ function drawPopBurst(ctx: CanvasRenderingContext2D, bank: BubbleSpriteBank, rin
 }
 
 function drawGlassyBubble(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   bank: BubbleSpriteBank,
   bubbles: Bubble[],
   index: number,
@@ -1017,7 +1172,7 @@ function drawGlassyBubble(
   }
 
   if (bubble.kind === 'boss') {
-    drawBossOverlay(ctx, bubble, r, liveHue, time, reducedMotion);
+    drawBossOverlay(ctx, bank, bubble, r, liveHue, time, reducedMotion);
   } else if (isGlass) {
     drawFrostedOrb(ctx, bank, bubble, r, liveHue);
   }
@@ -1032,7 +1187,7 @@ function drawGlassyBubble(
   ctx.restore();
 }
 
-function drawSplashWaves(ctx: CanvasRenderingContext2D, waves: SplashWave[]): void {
+function drawSplashWaves(ctx: DrawContext, waves: SplashWave[]): void {
   for (let i = 0; i < waves.length; i++) {
     const wave = waves[i];
     if (!wave.active || wave.delay > 0) continue;
@@ -1063,7 +1218,7 @@ function drawSplashWaves(ctx: CanvasRenderingContext2D, waves: SplashWave[]): vo
 }
 
 function drawSkySpikes(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   bank: BubbleSpriteBank,
   spikes: SkySpike[],
   reducedMotion: boolean
@@ -1075,13 +1230,9 @@ function drawSkySpikes(
 
     if (flash > 0.04) {
       const glowR = reach * (1.3 + (1 - flash) * 0.7);
-      const glow = ctx.createRadialGradient(0, 0, reach * 0.3, 0, 0, glowR);
-      glow.addColorStop(0, `rgba(255, 255, 255, ${(flash * 0.85).toFixed(3)})`);
-      glow.addColorStop(1, 'rgba(150, 240, 255, 0)');
-      ctx.beginPath();
-      ctx.arc(0, 0, glowR, 0, Math.PI * 2);
-      ctx.fillStyle = glow;
-      ctx.fill();
+      ctx.globalAlpha = flash;
+      ctx.drawImage(bank.spikeGlow, -glowR, -glowR, glowR * 2, glowR * 2);
+      ctx.globalAlpha = 1;
     }
 
     const punch = reducedMotion ? 1 : 1 + flash * 0.14;
@@ -1100,7 +1251,7 @@ function drawSkySpikes(
       ctx.rotate((Math.PI * 2) / tips.length);
     }
     const facets = bank.spikeFacets;
-    ctx.drawImage(facets, -facets.width / 2, -facets.height / 2);
+    ctx.drawImage(facets, -facets.width / 2, -facets.height / 2, facets.width, facets.height);
     ctx.restore();
 
     const coreSize = bank.spikeCore.width * scale;
@@ -1109,7 +1260,7 @@ function drawSkySpikes(
   }
 }
 
-function drawChainArcs(ctx: CanvasRenderingContext2D, arcs: ChainArc[]): void {
+function drawChainArcs(ctx: DrawContext, arcs: ChainArc[]): void {
   for (let i = 0; i < arcs.length; i++) {
     const arc = arcs[i];
     if (!arc.active) continue;
@@ -1165,7 +1316,7 @@ function drawChainArcs(ctx: CanvasRenderingContext2D, arcs: ChainArc[]): void {
 }
 
 /** Crisp sunlit water-light tracer beams firing from Rapid aura cursor to locked bubbles */
-function drawRapidBeams(ctx: CanvasRenderingContext2D, beams: RapidBeam[]): void {
+function drawRapidBeams(ctx: DrawContext, beams: RapidBeam[]): void {
   for (let i = 0; i < beams.length; i++) {
     const beam = beams[i];
     if (!beam.active) continue;
@@ -1201,7 +1352,7 @@ function drawRapidBeams(ctx: CanvasRenderingContext2D, beams: RapidBeam[]): void
 
 /** Reworked Rapid sweeping aura field around cursor/finger with live reach radius & recharge arc */
 function drawRapidReticle(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   rapid: RapidPointerState,
   rapidLevel: number,
   pointerPos: { x: number; y: number } | null
@@ -1261,7 +1412,7 @@ function drawRapidReticle(
 }
 
 function drawDroplets(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   bank: BubbleSpriteBank,
   droplets: DropletParticle[]
 ): void {
@@ -1292,7 +1443,7 @@ function drawDroplets(
         SHARD_TILE,
         SHARD_TILE
       );
-      ctx.setTransform(base);
+      ctx.setTransform(base.a, base.b, base.c, base.d, base.e, base.f);
       continue;
     }
 
@@ -1313,56 +1464,8 @@ function drawDroplets(
   ctx.restore();
 }
 
-/** Pixels per CSS pixel in a reward label; leaves room for the pop-in overshoot on sharp screens */
-const LABEL_SCALE = 2.5;
-
-interface CueLabel {
-  ctx: CanvasRenderingContext2D;
-  key: string;
-  /** Size in CSS pixels, outline included */
-  width: number;
-  height: number;
-}
-
-/** Outlined text is slow to draw, so each cue slot paints its reward once and then reuses it */
-const cueLabels = new WeakMap<FloatingCue, CueLabel>();
-
-function getCueLabel(cue: FloatingCue, fontSize: number, fill: string, outline: string): CueLabel | null {
-  const key = `${cue.text}|${fontSize}|${fill}|${outline}`;
-  let label = cueLabels.get(cue);
-  if (label?.key === key) return label;
-  if (!label) {
-    const ctx = document.createElement('canvas').getContext('2d');
-    if (!ctx) return null;
-    label = { ctx, key: '', width: 0, height: 0 };
-    cueLabels.set(cue, label);
-  }
-
-  const { ctx } = label;
-  const font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
-  ctx.font = font;
-  label.key = key;
-  label.width = Math.ceil(ctx.measureText(cue.text).width + 12);
-  label.height = Math.ceil(fontSize * 1.5);
-  // Resizing also clears the canvas and resets its state
-  ctx.canvas.width = label.width * LABEL_SCALE;
-  ctx.canvas.height = label.height * LABEL_SCALE;
-  ctx.scale(LABEL_SCALE, LABEL_SCALE);
-  ctx.translate(label.width / 2, label.height / 2);
-  ctx.font = font;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(2.5, fontSize * 0.15);
-  ctx.strokeStyle = outline;
-  ctx.strokeText(cue.text, 0, 0);
-  ctx.fillStyle = fill;
-  ctx.fillText(cue.text, 0, 0);
-  return label;
-}
-
 function drawCues(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   cues: FloatingCue[],
   worldWidth: number,
   reducedMotion: boolean
@@ -1390,7 +1493,12 @@ function drawCues(
         : c.rarity > 0
           ? `hsl(${c.hue}, 100%, 92%)`
           : '#ffffff';
-    const label = getCueLabel(c, fontSize, fill, outline);
+    const label = getTextLabel(c, c.text, {
+      fontSize,
+      outlineWidth: Math.max(2.5, fontSize * 0.15),
+      outline,
+      fill,
+    });
     if (!label) continue;
 
     const settle = reducedMotion ? 1 : Math.min(1, c.life / 0.13);
@@ -1399,16 +1507,14 @@ function drawCues(
     const shrink = crowded && isMinor ? 15 / fontSize : 1;
     const halfW = label.width * shrink * 0.5;
     const x = Math.max(halfW, Math.min(worldWidth - halfW, c.x));
-    const w = label.width * shrink * popIn;
-    const h = label.height * shrink * popIn;
     ctx.globalAlpha = alpha * (crowded && isMinor ? 0.8 : 1);
-    ctx.drawImage(label.ctx.canvas, x - w / 2, c.y - h / 2, w, h);
+    drawLabel(ctx, label, x, c.y, shrink * popIn);
   }
   ctx.restore();
 }
 
 /** Warm sunset light over the sky while Bubble Fever runs, easing in and out */
-function drawFeverSky(ctx: CanvasRenderingContext2D, world: BubbleWorld): void {
+function drawFeverSky(ctx: DrawContext, world: BubbleWorld): void {
   if (world.feverLeft <= 0) return;
   const elapsed = getFeverSeconds(world.upgrades.fever) - world.feverLeft;
   const strength = Math.min(1, elapsed / 0.4, world.feverLeft / 0.9);
@@ -1424,7 +1530,7 @@ function drawFeverSky(ctx: CanvasRenderingContext2D, world: BubbleWorld): void {
 
 /** Large "Bubble Fever" title that fades during the first second and a half */
 function drawFeverTitle(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   world: BubbleWorld,
   reducedMotion: boolean
 ): void {
@@ -1439,25 +1545,20 @@ function drawFeverTitle(
   ctx.globalAlpha = elapsed < 0.9 ? 1 : Math.max(0, 1 - (elapsed - 0.9) / 0.6);
   ctx.translate(world.width / 2, world.height * 0.42);
   ctx.scale(scale, scale);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgb(158, 74, 10)';
-  ctx.fillStyle = 'rgb(255, 244, 196)';
-  ctx.font = `700 ${size}px "Outfit", "Segoe UI", sans-serif`;
-  ctx.lineWidth = size * 0.16;
-  ctx.strokeText('Bubble Fever', 0, 0);
-  ctx.fillText('Bubble Fever', 0, 0);
-  const sub = `Every pop pays ×${getFeverMultiplier(world.upgrades.fever)}`;
-  ctx.font = `700 ${size * 0.48}px "Outfit", "Segoe UI", sans-serif`;
-  ctx.lineWidth = size * 0.1;
-  ctx.strokeText(sub, 0, size * 0.92);
-  ctx.fillText(sub, 0, size * 0.92);
+  const style = { outline: 'rgb(158, 74, 10)', fill: 'rgb(255, 244, 196)' };
+  const title = getTextLabel('fever-title', 'Bubble Fever', { ...style, fontSize: size, outlineWidth: size * 0.16 });
+  const sub = getTextLabel('fever-sub', `Every pop pays ×${getFeverMultiplier(world.upgrades.fever)}`, {
+    ...style,
+    fontSize: size * 0.48,
+    outlineWidth: size * 0.1,
+  });
+  if (title) drawLabel(ctx, title, 0, 0);
+  if (sub) drawLabel(ctx, sub, 0, size * 0.92);
   ctx.restore();
 }
 
 export function renderBubbleWorld(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   world: BubbleWorld,
   options: RenderOptions
 ): void {

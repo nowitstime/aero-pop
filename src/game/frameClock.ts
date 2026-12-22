@@ -4,6 +4,10 @@ export type FrameClockRequest =
   | { type: 'tickDone' }
   | { type: 'run'; running: boolean };
 
+import { getStaticSprites } from './bubbleRenderer';
+import type { DrawContext } from './drawContext';
+import { GlContext2D } from './glContext';
+
 export interface ScreenCounts {
   /** Screen refreshes since the clock started */
   refreshes: number;
@@ -16,13 +20,13 @@ export type FrameClockReply = { type: 'tick'; at: number } & ScreenCounts;
 export interface FrameClock {
   kind: 'page' | 'worker';
   /** Draw here, then call present() */
-  ctx: CanvasRenderingContext2D;
+  ctx: DrawContext;
+  /** Name of the graphics chip, or null when drawing without WebGL */
+  gpuName: string | null;
   /** Sets the picture size in device pixels; clears the canvas and resets its state */
   resize(width: number, height: number): void;
   /** Puts what was drawn on screen */
   present(): void;
-  /** Puts a finished picture on screen instead of what was drawn in ctx */
-  presentBitmap(bitmap: ImageBitmap): void;
   /** Null when the page itself is the clock and cannot know */
   getScreenCounts(): ScreenCounts | null;
   start(): void;
@@ -84,9 +88,30 @@ function wantsWorkerClock(): boolean {
   return /Android/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent);
 }
 
+interface Painter {
+  ctx: DrawContext;
+  gpuName: string | null;
+  /** False when there is no picture to show */
+  flush(): boolean;
+}
+
+/**
+ * WebGL where a graphics chip can run it, otherwise the normal canvas. Adding ?draw=webgl or
+ * ?draw=canvas to the address forces one for testing.
+ */
+function createPainter(surface: HTMLCanvasElement | OffscreenCanvas): Painter | null {
+  if (new URLSearchParams(window.location.search).get('draw') !== 'canvas') {
+    const gl = GlContext2D.create(surface, getStaticSprites());
+    if (gl) return { ctx: gl, gpuName: gl.getGpuName(), flush: () => gl.flush() };
+  }
+  // Same drawing calls on both kinds of canvas; only the TypeScript types differ
+  const ctx = surface.getContext('2d') as CanvasRenderingContext2D | null;
+  return ctx && { ctx, gpuName: null, flush: () => true };
+}
+
 function createPageClock(canvas: HTMLCanvasElement, onFrame: (now: number) => void): FrameClock | null {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
+  const painter = createPainter(canvas);
+  if (!painter) return null;
   let rafId = 0;
   const tick = (now: number) => {
     rafId = window.requestAnimationFrame(tick);
@@ -98,20 +123,14 @@ function createPageClock(canvas: HTMLCanvasElement, onFrame: (now: number) => vo
   };
   return {
     kind: 'page',
-    ctx,
+    ctx: painter.ctx,
+    gpuName: painter.gpuName,
     resize(width, height) {
       canvas.width = width;
       canvas.height = height;
     },
     present() {
-      countFrame();
-    },
-    presentBitmap(bitmap) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      countFrame();
+      if (painter.flush()) countFrame();
     },
     getScreenCounts: () => null,
     start() {
@@ -128,9 +147,8 @@ function createWorkerClock(
   onBroken: () => void
 ): FrameClock | null {
   const surface = new OffscreenCanvas(1, 1);
-  // Same drawing calls as a page canvas; only the TypeScript types differ
-  const ctx = surface.getContext('2d') as unknown as CanvasRenderingContext2D | null;
-  if (!ctx) return null;
+  const painter = createPainter(surface);
+  if (!painter) return null;
 
   let worker: Worker;
   try {
@@ -174,18 +192,16 @@ function createWorkerClock(
 
   return {
     kind: 'worker',
-    ctx,
+    ctx: painter.ctx,
+    gpuName: painter.gpuName,
     resize(width, height) {
       surface.width = width;
       surface.height = height;
     },
     present() {
+      if (!painter.flush()) return;
       countFrame();
       const bitmap = surface.transferToImageBitmap();
-      send({ type: 'frame', bitmap }, [bitmap]);
-    },
-    presentBitmap(bitmap) {
-      countFrame();
       send({ type: 'frame', bitmap }, [bitmap]);
     },
     getScreenCounts: () => counts,
