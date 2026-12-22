@@ -899,10 +899,10 @@ function createTitanWorld(rapid: number) {
   return { world, rng };
 }
 
-test('Titans need Rapid and Rarity Lv 8, and arrive alongside the regular boss', () => {
-  assert.equal(isTitanUnlocked(7, 5), false);
-  assert.equal(isTitanUnlocked(8, 0), false);
-  assert.equal(isTitanUnlocked(8, 1), true);
+test('Titans need Rapid and Rarity Lv 6, and arrive alongside the regular boss', () => {
+  assert.equal(isTitanUnlocked(5, 5), false);
+  assert.equal(isTitanUnlocked(6, 0), false);
+  assert.equal(isTitanUnlocked(6, 1), true);
 
   const locked = createTitanWorld(0);
   locked.world.titanTimer = 0.01;

@@ -47,6 +47,7 @@ import {
   rollBubbleSpectrum,
   SPIKE_TIP_COUNT,
   TITAN_CROSSING_SECONDS,
+  TITAN_FIRST_ARRIVAL,
   TITAN_SPAWN_INTERVAL,
 } from './balance';
 import {
@@ -449,7 +450,7 @@ export function createInitialWorld(
     time: 0,
     spawnTimer: 0.4,
     bossTimer: 26,
-    titanTimer: 40,
+    titanTimer: TITAN_FIRST_ARRIVAL,
     hitStopTimer: 0,
     shakeIntensity: 0,
     pops,
@@ -1535,7 +1536,7 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.equippedMode = 'tap';
   world.spawnTimer = 0.4;
   world.bossTimer = 26;
-  world.titanTimer = 40;
+  world.titanTimer = TITAN_FIRST_ARRIVAL;
   world.hitStopTimer = 0;
   world.shakeIntensity = 0;
   world.rapid.held = false;
