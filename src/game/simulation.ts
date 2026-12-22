@@ -35,6 +35,7 @@ import {
   getSplashMaxHits,
   getSplashRadius,
   getTargetBubbleCount,
+  getTitanBaseValue,
   getTitanHp,
   getTitanPayoutSeconds,
   getUpgradeCost,
@@ -47,6 +48,7 @@ import {
   rollBubbleSpectrum,
   SPIKE_TIP_COUNT,
   TITAN_CROSSING_SECONDS,
+  TITAN_ESCAPE_SHARE,
   TITAN_FIRST_ARRIVAL,
   TITAN_SPAWN_INTERVAL,
 } from './balance';
@@ -68,6 +70,7 @@ import {
   MAX_WAVES,
   spawnChainArc,
   spawnCrackSparks,
+  spawnPayoutCue,
   spawnPopEffects,
   spawnRapidBeam,
   spawnSplashWave,
@@ -382,12 +385,13 @@ export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bu
 /**
  * Spawns a Titan: looks like the regular boss, but crawls upward with a health pool
  * so deep that only sustained Rapid fire wears it down before it drifts away.
+ * The first one usually turns up before the player owns Rapid, and gets away.
  */
 export function createTitanBubble(world: BubbleWorld, rng: Rng = Math.random): Bubble {
   const titan = createBossBubble(world, rng);
   titan.maxHp = getTitanHp(world.upgrades.power, world.upgrades.rarity);
   titan.hp = titan.maxHp;
-  titan.baseValue *= 8;
+  titan.baseValue = getTitanBaseValue(world.upgrades.rarity, world.upgrades.power);
   titan.vy = (world.height + titan.radius * 2) / TITAN_CROSSING_SECONDS;
   titan.swaySpeed *= 0.5;
   titan.titan = { arrivalIncome: world.recentIncome };
@@ -596,6 +600,34 @@ function stepStreakAndFever(world: BubbleWorld, dt: number): void {
   world.recentIncome *= Math.exp(-dt / RECENT_INCOME_SECONDS);
 }
 
+/** A Titan pays its jackpot or some seconds of income, whichever is more */
+function getTitanPayout(
+  world: BubbleWorld,
+  titan: Bubble,
+  arrivalIncome: number,
+  freshMult = 1
+): number {
+  const income = Math.max(world.recentIncome, arrivalIncome);
+  return Math.max(
+    getBubblePayout(titan, world.upgrades.value, freshMult),
+    Math.round(income * getTitanPayoutSeconds(world.upgrades.bounty))
+  );
+}
+
+/** Pays a consolation for the damage done to a Titan that drifted away */
+function payForEscapedTitan(world: BubbleWorld, titan: Bubble, arrivalIncome: number): number {
+  const damageShare = (titan.maxHp - titan.hp) / titan.maxHp;
+  const payout = Math.round(
+    getTitanPayout(world, titan, arrivalIncome) * damageShare * TITAN_ESCAPE_SHARE
+  );
+  if (payout <= 0) return 0;
+  world.pops += payout;
+  world.totalPopped += payout;
+  // Low enough to clear the HUD, which covers the spot where it left
+  spawnPayoutCue(world, titan.x, 150, titan.radius, 48, payout, titan.rarity, false, true);
+  return payout;
+}
+
 function damageBubbleAtIndex(
   world: BubbleWorld,
   index: number,
@@ -629,11 +661,7 @@ function damageBubbleAtIndex(
   const freshMult = getFreshCatchMultiplier(bubble.y, world.height, world.upgrades.fresh, isManual);
   let basePayout = getBubblePayout(bubble, world.upgrades.value, freshMult);
   if (bubble.titan) {
-    const income = Math.max(world.recentIncome, bubble.titan.arrivalIncome);
-    basePayout = Math.max(
-      basePayout,
-      Math.round(income * getTitanPayoutSeconds(world.upgrades.bounty))
-    );
+    basePayout = getTitanPayout(world, bubble, bubble.titan.arrivalIncome, freshMult);
   } else if (wasBoss) {
     // Tougher bosses pay proportionally more, so long fights are worth it
     const toughness = Math.max(1, bubble.maxHp / getBossHp(world.upgrades.power, world.upgrades.rarity));
@@ -1163,6 +1191,7 @@ export function stepWorld(
     }
 
     if (b.y + b.radius * 1.2 < -8) {
+      if (b.titan) valueEarned += payForEscapedTitan(world, b, b.titan.arrivalIncome);
       world.bubbles.splice(i, 1);
     }
   }
@@ -1204,7 +1233,7 @@ export function stepWorld(
 
   if (
     enableActivePlay &&
-    isTitanUnlocked(world.upgrades.rarity, world.modes.rapid) &&
+    isTitanUnlocked(world.totalPopped) &&
     !hasActiveTitan
   ) {
     world.titanTimer -= dt;

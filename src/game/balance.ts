@@ -285,31 +285,45 @@ export function getBossHp(powerLevel: number, rarityLevel: number): number {
   return Math.max(13, Math.round(dmg * (8.5 + rarityFactor * 1.5)));
 }
 
-export const TITAN_UNLOCK_RARITY_LEVEL = 6;
+/** Lifetime pops that bring the first Titan: about 5 minutes in, often before owning Rapid */
+export const TITAN_UNLOCK_TOTAL_POPS = 700;
 /** Seconds a Titan takes to drift up the whole screen, whatever the screen size */
 export const TITAN_CROSSING_SECONDS = 70;
 /** Seconds from unlocking Titans, or from opening the game, to the first one */
 export const TITAN_FIRST_ARRIVAL = 20;
 /** Seconds between one Titan leaving or shattering and the next arriving */
 export const TITAN_SPAWN_INTERVAL = 80;
+/**
+ * Health of early Titans. It stays put while damage per hit grows, so the first one gets away
+ * from tapping and the rematch falls to a few Rapid levels.
+ */
+export const TITAN_STARTING_HP = 1200;
 
-/** Titans only appear for players who own Rapid, the style that can wear them down */
-export function isTitanUnlocked(rarityLevel: number, rapidLevel: number): boolean {
-  return rarityLevel >= TITAN_UNLOCK_RARITY_LEVEL && rapidLevel >= 1;
+export function isTitanUnlocked(totalPopped: number): boolean {
+  return totalPopped >= TITAN_UNLOCK_TOTAL_POPS;
 }
 
 /**
- * Hits needed to shatter a Titan: 74 at Rarity Lv 6 -> 483 at Lv 25.
+ * Hits a Titan is scaled to survive: 74 up to Rarity Lv 6 -> 483 at Lv 25.
  * Grows with Rapid's fire rate at similar spending, so one steady hold takes about 20-30s.
  */
 export function getTitanHits(rarityLevel: number): number {
-  const past = Math.max(0, Math.floor(rarityLevel) - TITAN_UNLOCK_RARITY_LEVEL);
+  const past = Math.max(0, Math.floor(rarityLevel) - 6);
   return Math.round(74 + past * 12 + past * past * 0.5);
 }
 
 export function getTitanHp(powerLevel: number, rarityLevel: number): number {
-  return getPopDamage(powerLevel) * getTitanHits(rarityLevel);
+  return Math.max(TITAN_STARTING_HP, getPopDamage(powerLevel) * getTitanHits(rarityLevel));
 }
+
+/** Titan jackpot before Value: twice the regular boss at Rarity Lv 0 -> 8 times from Lv 6 */
+export function getTitanBaseValue(rarityLevel: number, powerLevel: number): number {
+  const scale = Math.min(8, 2 + Math.max(0, Math.floor(rarityLevel)));
+  return getBossBaseValue(rarityLevel, powerLevel) * scale;
+}
+
+/** Share of the jackpot paid for wearing a Titan all the way down without shattering it */
+export const TITAN_ESCAPE_SHARE = 0.3;
 
 /** A Titan pays at least this many seconds of recent income: 25 with no Boss Bounty -> 47.5 at Lv 15 */
 export function getTitanPayoutSeconds(bountyLevel: number): number {

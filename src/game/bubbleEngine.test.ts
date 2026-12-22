@@ -32,7 +32,10 @@ import {
   isEverythingMaxed,
   EQUIP_MODE_ORDER,
   PASSIVE_UPGRADE_ORDER,
-  isTitanUnlocked,
+  getBubblePayout,
+  getTitanHp,
+  TITAN_STARTING_HP,
+  TITAN_UNLOCK_TOTAL_POPS,
   LEGACY_STORAGE_V1,
   LEGACY_STORAGE_V4,
   loadSavedGame,
@@ -899,18 +902,44 @@ function createTitanWorld(rapid: number) {
   return { world, rng };
 }
 
-test('Titans need Rapid and Rarity Lv 6, and arrive alongside the regular boss', () => {
-  assert.equal(isTitanUnlocked(5, 5), false);
-  assert.equal(isTitanUnlocked(6, 0), false);
-  assert.equal(isTitanUnlocked(6, 1), true);
+test('Titans arrive once enough has been popped, even without Rapid', () => {
+  const early = createTitanWorld(0);
+  early.world.titanTimer = 0.01;
+  early.world.totalPopped = TITAN_UNLOCK_TOTAL_POPS - 1;
+  stepWorld(early.world, 0.04, early.rng, true);
+  assert.equal(early.world.bubbles.length, 0);
+  early.world.totalPopped = TITAN_UNLOCK_TOTAL_POPS;
+  stepWorld(early.world, 0.04, early.rng, true);
+  assert.ok(early.world.bubbles.some((b) => b.titan));
+});
 
-  const locked = createTitanWorld(0);
-  locked.world.titanTimer = 0.01;
-  stepWorld(locked.world, 0.04, locked.rng, true);
-  assert.equal(locked.world.bubbles.length, 0);
+test('Titan health holds still early on, then grows', () => {
+  assert.equal(getTitanHp(0, 0), TITAN_STARTING_HP);
+  assert.equal(getTitanHp(6, 4), TITAN_STARTING_HP);
+  assert.ok(getTitanHp(12, 11) > TITAN_STARTING_HP);
+});
 
+test('An escaping Titan pays a little for the damage done, and nothing if untouched', () => {
+  const escape = (damageShare: number) => {
+    const { world, rng } = createTitanWorld(0);
+    const titan = createTitanBubble(world, rng);
+    titan.hp = Math.round(titan.maxHp * (1 - damageShare));
+    titan.y = -titan.radius * 1.2 - 7.9;
+    world.bubbles.push(titan);
+    const res = stepWorld(world, 0.05, rng, true);
+    assert.equal(world.bubbles.length, 0);
+    assert.equal(world.pops, res.valueEarned);
+    return { earned: res.valueEarned, jackpot: getBubblePayout(titan, 0) };
+  };
+  assert.equal(escape(0).earned, 0);
+  const half = escape(0.5);
+  assert.ok(half.earned > 0 && half.earned < half.jackpot * 0.2);
+});
+
+test('Titans drift slower and take far more hits than the regular boss', () => {
   const { world, rng } = createTitanWorld(3);
   world.bubbles.push(createBossBubble(world, rng));
+  world.totalPopped = TITAN_UNLOCK_TOTAL_POPS;
   world.titanTimer = 0.01;
   assert.equal(stepWorld(world, 0.04, rng, true).bossSpawned, true);
   const mini = world.bubbles.find((b) => b.kind === 'boss' && !b.titan)!;
