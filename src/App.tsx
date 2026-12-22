@@ -3,6 +3,7 @@ import vistaBackdropSrc from './assets/images/frutiger_aero_serene_sky_179785134
 import { AeroHud } from './components/AeroHud';
 import { AeroPauseModal } from './components/AeroPauseModal';
 import { AeroTitleOverlay } from './components/AeroTitleOverlay';
+import { FpsCounter } from './components/FpsCounter';
 import { UpgradeDrawer } from './components/UpgradeDrawer';
 import {
   adoptSavedProgress,
@@ -15,6 +16,7 @@ import {
   getWorldSnapshot,
   loadMuted,
   loadSavedGame,
+  loadShowFps,
   parseRawSave,
   popBubbleAt,
   readRawSave,
@@ -22,6 +24,7 @@ import {
   resizeWorld,
   saveGame,
   saveMuted,
+  saveShowFps,
   STORAGE_KEY,
   setRapidPointer,
   stepWorld,
@@ -82,6 +85,7 @@ export default function App() {
   }));
   const [pulseKey, setPulseKey] = useState(0);
   const [muted, setMuted] = useState(loadMuted);
+  const [showFps, setShowFps] = useState(loadShowFps);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isHoveringBubble, setIsHoveringBubble] = useState(false);
   const [bgFailed, setBgFailed] = useState(false);
@@ -279,6 +283,14 @@ export default function App() {
       soundRef.current?.playUiClick();
     }
   }, []);
+
+  const handleToggleFps = useCallback(() => {
+    soundRef.current?.unlock();
+    soundRef.current?.playUiClick();
+    const next = !showFps;
+    setShowFps(next);
+    saveShowFps(next);
+  }, [showFps]);
 
   const handleToggleDrawer = useCallback(() => {
     soundRef.current?.unlock();
@@ -912,6 +924,8 @@ export default function App() {
           progress={progress}
           buildId={__APP_BUILD_ID__}
           updateStatus={pwaState.status}
+          showFps={showFps}
+          onToggleFps={handleToggleFps}
           onResume={handleTogglePause}
           onReset={handleReset}
           onTitle={handleReturnToTitle}
@@ -919,6 +933,8 @@ export default function App() {
           onApplyUpdate={handleApplyUpdate}
         />
       )}
+
+      {showFps && <FpsCounter />}
     </main>
   );
 }
