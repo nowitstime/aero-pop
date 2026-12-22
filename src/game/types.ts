@@ -10,8 +10,7 @@ export type PassiveUpgradeId =
   | 'bounty'
   | 'fever';
 export type EquipModeId = 'tap' | 'rapid' | 'chain';
-export type UnlockableModeId = Exclude<EquipModeId, 'tap'>;
-export type AnyUpgradeId = PassiveUpgradeId | UnlockableModeId;
+export type AnyUpgradeId = PassiveUpgradeId | EquipModeId;
 export type BubbleKind = 'normal' | 'crystal' | 'boss';
 
 export interface UpgradeLevels {
@@ -28,6 +27,8 @@ export interface UpgradeLevels {
 }
 
 export interface ModeLevels {
+  /** Tap needs no unlocking: at 0 it works, without its multiplier */
+  tap: number;
   rapid: number;
   chain: number;
 }
@@ -287,6 +288,8 @@ export interface BubbleWorld {
   streakHits: number;
   /** Seconds since the last hit that counted toward the streak */
   streakIdle: number;
+  /** Recent hits per second by hand with Tap equipped. Sets the Tap multiplier. */
+  tapPace: number;
   /** Bubble Fever meter, 0..FEVER_METER_FULL */
   feverMeter: number;
   /** Seconds of Bubble Fever left, 0 when it is not running */

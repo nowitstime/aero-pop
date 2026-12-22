@@ -56,6 +56,7 @@ function simulate(activeCps: number, avgDepthRatio: number, label: string): void
     streak: 0,
     bounty: 0,
     fever: 0,
+    tap: 0,
     rapid: 0,
     chain: 0,
   };

@@ -37,6 +37,7 @@ function parseSavedPayload(parsed: {
   equippedMode?: unknown;
 }): SavedGameData {
   const modes: ModeLevels = {
+    tap: sanitizeNonNegInt(parsed.modes?.tap, MODE_CONFIGS.tap.maxLevel),
     rapid: sanitizeNonNegInt(parsed.modes?.rapid, MODE_CONFIGS.rapid.maxLevel),
     chain: sanitizeNonNegInt(parsed.modes?.chain, MODE_CONFIGS.chain.maxLevel),
   };
@@ -151,7 +152,7 @@ export function loadSavedGame(): SavedGameData {
     pops: 0,
     totalPopped: 0,
     upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
-    modes: { rapid: 0, chain: 0 },
+    modes: { tap: 0, rapid: 0, chain: 0 },
     equippedMode: 'tap',
   };
 

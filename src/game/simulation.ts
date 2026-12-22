@@ -39,6 +39,7 @@ import {
   getSpikeReach,
   getSpikeRegrowSeconds,
   getTargetBubbleCount,
+  getTapMultiplier,
   getTitanBaseValue,
   getTitanHp,
   getTitanPayoutSeconds,
@@ -50,6 +51,7 @@ import {
   PASSIVE_UPGRADE_CONFIGS,
   rollBubbleSpectrum,
   SPIKE_TIP_COUNT,
+  TAP_PACE_SECONDS,
   TITAN_CROSSING_SECONDS,
   TITAN_ESCAPE_SHARE,
   TITAN_FIRST_ARRIVAL,
@@ -92,7 +94,6 @@ import type {
   SkySpike,
   SoundEvent,
   StepResult,
-  UnlockableModeId,
   UpgradeLevels,
 } from './types';
 
@@ -461,6 +462,7 @@ export function createInitialWorld(
     fever: sanitizeNonNegInt(saved?.upgrades?.fever, PASSIVE_UPGRADE_CONFIGS.fever.maxLevel),
   };
   const modes: ModeLevels = {
+    tap: sanitizeNonNegInt(saved?.modes?.tap, MODE_CONFIGS.tap.maxLevel),
     rapid: sanitizeNonNegInt(saved?.modes?.rapid, MODE_CONFIGS.rapid.maxLevel),
     chain: sanitizeNonNegInt(saved?.modes?.chain, MODE_CONFIGS.chain.maxLevel),
   };
@@ -493,6 +495,7 @@ export function createInitialWorld(
     rapid: { held: false, x: safeW * 0.5, y: safeH * 0.5, cooldown: 0, fireFlash: 0 },
     streakHits: 0,
     streakIdle: 0,
+    tapPace: 0,
     feverMeter: 0,
     feverLeft: 0,
     recentIncome: 0,
@@ -571,6 +574,7 @@ export function adoptSavedProgress(
     world.recentIncome = 0;
     world.streakHits = 0;
     world.streakIdle = 0;
+    world.tapPace = 0;
     world.feverMeter = 0;
     world.feverLeft = 0;
   }
@@ -622,6 +626,7 @@ function stepStreakAndFever(world: BubbleWorld, dt: number): void {
     world.streakHits = Math.max(0, world.streakHits - STREAK_DRAIN_PER_SECOND * dt);
   }
   world.feverLeft = Math.max(0, world.feverLeft - dt);
+  world.tapPace *= Math.exp(-dt / TAP_PACE_SECONDS);
   world.recentIncome *= Math.exp(-dt / RECENT_INCOME_SECONDS);
 }
 
@@ -660,6 +665,7 @@ function damageBubbleAtIndex(
   rng: Rng,
   isManual = true,
   spikeBonus = 1,
+  tapBonus = 1,
   chainBonus = 1
 ): {
   bubble: Bubble;
@@ -684,12 +690,10 @@ function damageBubbleAtIndex(
   }
 
   world.bubbles.splice(index, 1);
-  // Boss jackpots have their own bonuses, so gold spike tips leave them alone
-  const freshMult = isManual
-    ? getFreshCatchMultiplier(bubble.y, world.height, world.upgrades.fresh, true)
-    : wasBoss
-      ? 1
-      : spikeBonus;
+  // Boss jackpots have their own bonuses, so gold spike tips and the Tap multiplier leave them alone
+  const freshMult =
+    (wasBoss ? 1 : spikeBonus * tapBonus) *
+    getFreshCatchMultiplier(bubble.y, world.height, world.upgrades.fresh, isManual);
   let basePayout = getBubblePayout(bubble, world.upgrades.value, freshMult);
   if (bubble.titan) {
     basePayout = getTitanPayout(world, bubble, bubble.titan.arrivalIncome, freshMult);
@@ -1125,6 +1129,7 @@ export function stepWorld(
         rng,
         true,
         1,
+        1,
         getChainJumpMultiplier(jump)
       );
       const out = recordPopOutcome(dmgRes, soundEvents, false);
@@ -1472,6 +1477,11 @@ export function popBubbleAt(
   }
 
   registerHit(world, 1, soundEvents);
+  let tapBonus = 1;
+  if (mode === 'tap') {
+    world.tapPace += 1 / TAP_PACE_SECONDS;
+    tapBonus = getTapMultiplier(world.modes.tap, world.tapPace);
+  }
   const damage = getPopDamage(world.upgrades.power);
 
   const targetBubble = world.bubbles[hitIndex];
@@ -1482,7 +1492,7 @@ export function popBubbleAt(
   const bRarity = targetBubble.rarity;
   const bHue = getBubbleLiveHue(targetBubble, world.time);
 
-  const dmgRes = damageBubbleAtIndex(world, hitIndex, damage, rng, true);
+  const dmgRes = damageBubbleAtIndex(world, hitIndex, damage, rng, true, 1, tapBonus);
 
   if (mode === 'chain' && world.modes.chain > 0) {
     const lv = world.modes.chain;
@@ -1565,7 +1575,7 @@ export function buyPassiveUpgrade(world: BubbleWorld, id: PassiveUpgradeId): Buy
   };
 }
 
-export function buyOrUpgradeMode(world: BubbleWorld, id: UnlockableModeId): BuyUpgradeResult {
+export function buyOrUpgradeMode(world: BubbleWorld, id: EquipModeId): BuyUpgradeResult {
   const currentLevel = world.modes[id];
   const cost = getUpgradeCost(id, currentLevel);
 
@@ -1575,7 +1585,7 @@ export function buyOrUpgradeMode(world: BubbleWorld, id: UnlockableModeId): BuyU
 
   world.pops -= cost;
   world.modes[id] = currentLevel + 1;
-  if (currentLevel === 0) {
+  if (currentLevel === 0 && id !== 'tap') {
     world.equippedMode = id;
   }
 
@@ -1599,7 +1609,7 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.cachedLevel = 1;
   world.cachedTotalPopped = 0;
   world.upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 };
-  world.modes = { rapid: 0, chain: 0 };
+  world.modes = { tap: 0, rapid: 0, chain: 0 };
   world.equippedMode = 'tap';
   world.spawnTimer = 0.4;
   world.bossTimer = 26;
@@ -1611,6 +1621,7 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.rapid.fireFlash = 0;
   world.streakHits = 0;
   world.streakIdle = 0;
+  world.tapPace = 0;
   world.feverMeter = 0;
   world.feverLeft = 0;
   world.recentIncome = 0;

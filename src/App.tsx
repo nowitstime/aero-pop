@@ -40,7 +40,6 @@ import {
   type PassiveUpgradeId,
   type ProgressState,
   type SavedGameData,
-  type UnlockableModeId,
 } from './game/bubbleEngine';
 import { renderBubbleWorld } from './game/bubbleRenderer';
 import { createFrameClock, type FrameClock } from './game/frameClock';
@@ -417,7 +416,7 @@ export default function App() {
   }, [handleSelectOrUnlockMode]);
 
   const handleUpgradeMode = useCallback(
-    (id: UnlockableModeId) => {
+    (id: EquipModeId) => {
       const world = worldRef.current;
       if (!world || gameStateRef.current !== 'playing') return;
       syncFromOtherTabs(world);
@@ -595,7 +594,7 @@ export default function App() {
         else if (key === '-') handleBuyPassive('spikeBonus');
         else if (key === '7') {
           const eq = worldRef.current?.equippedMode;
-          if (eq && eq !== 'tap') handleUpgradeMode(eq);
+          if (eq) handleUpgradeMode(eq);
         } else if (key === 'q' || key === 'Q') handleSelectOrUnlockMode('tap');
         else if (key === 'w' || key === 'W') handleSelectOrUnlockMode('rapid');
         else if (key === 'r' || key === 'R') handleSelectOrUnlockMode('chain');
