@@ -10,7 +10,8 @@ type ThrottleChannel =
   | 'crystalShatter'
   | 'bossArrival'
   | 'bossShatter'
-  | 'tierComplete';
+  | 'tierComplete'
+  | 'feverStart';
 
 const CHANNEL_COOLDOWNS_MS: Record<ThrottleChannel, number> = {
   pop: 38,
@@ -23,6 +24,7 @@ const CHANNEL_COOLDOWNS_MS: Record<ThrottleChannel, number> = {
   bossArrival: 1500,
   bossShatter: 220,
   tierComplete: 180,
+  feverStart: 1000,
 };
 
 const PENTATONIC_RATIOS = [1, 1.122, 1.26, 1.498, 1.682, 2.0, 2.245, 2.52];
@@ -125,6 +127,8 @@ export class AeroSoundEngine {
           playedTier = true;
           this.playTierComplete();
         }
+      } else if (ev.type === 'feverStart') {
+        this.playFeverStart();
       } else if (ev.type === 'bossShatter') {
         this.playBossShatter();
       } else if (ev.type === 'bossArrival') {
@@ -438,6 +442,31 @@ export class AeroSoundEngine {
       gain.connect(out);
       osc.start(start);
       osc.stop(start + 0.42);
+    });
+  }
+
+  /** Bright rising run that opens Bubble Fever */
+  public playFeverStart(): void {
+    const ctx = this.getOrCreateContext(false);
+    if (!ctx || !this.canPlay('feverStart')) return;
+
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+    const notes = [392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0];
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.055;
+      const length = idx === notes.length - 1 ? 0.9 : 0.34;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.06, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(start);
+      osc.stop(start + length + 0.02);
     });
   }
 

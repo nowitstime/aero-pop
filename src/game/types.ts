@@ -1,4 +1,13 @@
-export type PassiveUpgradeId = 'flow' | 'value' | 'fresh' | 'power' | 'rarity' | 'pins';
+export type PassiveUpgradeId =
+  | 'flow'
+  | 'value'
+  | 'fresh'
+  | 'power'
+  | 'rarity'
+  | 'pins'
+  | 'streak'
+  | 'bounty'
+  | 'fever';
 export type EquipModeId = 'tap' | 'rapid' | 'splash' | 'chain';
 export type UnlockableModeId = Exclude<EquipModeId, 'tap'>;
 export type AnyUpgradeId = PassiveUpgradeId | UnlockableModeId;
@@ -11,6 +20,9 @@ export interface UpgradeLevels {
   power: number;
   rarity: number;
   pins: number;
+  streak: number;
+  bounty: number;
+  fever: number;
 }
 
 export interface ModeLevels {
@@ -211,7 +223,8 @@ export type SoundEvent =
   | { type: 'glassClink'; damageRatio: number }
   | { type: 'pinDeflect' }
   | { type: 'mode'; mode: 'rapid' | 'splash' | 'chain' }
-  | { type: 'tierComplete' };
+  | { type: 'tierComplete' }
+  | { type: 'feverStart' };
 
 export interface PopResult {
   hit: boolean;
@@ -276,6 +289,16 @@ export interface BubbleWorld {
   modes: ModeLevels;
   equippedMode: EquipModeId;
   rapid: RapidPointerState;
+  /** Pop Streak: hits in a row, up to STREAK_FULL_HITS (fractional while Rapid auto-fires) */
+  streakHits: number;
+  /** Seconds since the last hit that counted toward the streak */
+  streakIdle: number;
+  /** Bubble Fever meter, 0..FEVER_METER_FULL */
+  feverMeter: number;
+  /** Seconds of Bubble Fever left, 0 when it is not running */
+  feverLeft: number;
+  /** Recent income per second before Streak and Fever, without boss payouts. Sets Boss Bounty. */
+  recentIncome: number;
   pins: SkySpike[];
   bubbles: Bubble[];
   waves: SplashWave[];

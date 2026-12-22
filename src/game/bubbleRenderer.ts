@@ -1,5 +1,7 @@
 import {
   getBubbleLiveHue,
+  getFeverMultiplier,
+  getFeverSeconds,
   getRapidFireRate,
   getRapidReach,
   type Bubble,
@@ -1164,6 +1166,55 @@ function drawRapidReticle(
   ctx.restore();
 }
 
+/** Warm sunset light over the sky while Bubble Fever runs, easing in and out */
+function drawFeverSky(ctx: CanvasRenderingContext2D, world: BubbleWorld): void {
+  if (world.feverLeft <= 0) return;
+  const elapsed = getFeverSeconds(world.upgrades.fever) - world.feverLeft;
+  const strength = Math.min(1, elapsed / 0.4, world.feverLeft / 0.9);
+  if (strength <= 0) return;
+
+  const sky = ctx.createLinearGradient(0, 0, 0, world.height);
+  sky.addColorStop(0, `rgba(255, 132, 150, ${(0.42 * strength).toFixed(3)})`);
+  sky.addColorStop(0.55, `rgba(255, 178, 92, ${(0.4 * strength).toFixed(3)})`);
+  sky.addColorStop(1, `rgba(255, 224, 130, ${(0.34 * strength).toFixed(3)})`);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, world.width, world.height);
+}
+
+/** Large "Bubble Fever" title that fades during the first second and a half */
+function drawFeverTitle(
+  ctx: CanvasRenderingContext2D,
+  world: BubbleWorld,
+  reducedMotion: boolean
+): void {
+  if (world.feverLeft <= 0) return;
+  const elapsed = getFeverSeconds(world.upgrades.fever) - world.feverLeft;
+  if (elapsed > 1.5) return;
+  const settle = reducedMotion ? 1 : Math.min(1, elapsed / 0.2);
+  const scale = 1 + 0.5 * (1 - settle) * (1 - settle);
+  const size = Math.min(54, world.width * 0.115);
+
+  ctx.save();
+  ctx.globalAlpha = elapsed < 0.9 ? 1 : Math.max(0, 1 - (elapsed - 0.9) / 0.6);
+  ctx.translate(world.width / 2, world.height * 0.42);
+  ctx.scale(scale, scale);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgb(158, 74, 10)';
+  ctx.fillStyle = 'rgb(255, 244, 196)';
+  ctx.font = `700 ${size}px "Outfit", "Segoe UI", sans-serif`;
+  ctx.lineWidth = size * 0.16;
+  ctx.strokeText('Bubble Fever', 0, 0);
+  ctx.fillText('Bubble Fever', 0, 0);
+  const sub = `Every pop pays ×${getFeverMultiplier(world.upgrades.fever)}`;
+  ctx.font = `700 ${size * 0.48}px "Outfit", "Segoe UI", sans-serif`;
+  ctx.lineWidth = size * 0.1;
+  ctx.strokeText(sub, 0, size * 0.92);
+  ctx.fillText(sub, 0, size * 0.92);
+  ctx.restore();
+}
+
 export function renderBubbleWorld(
   ctx: CanvasRenderingContext2D,
   world: BubbleWorld,
@@ -1183,6 +1234,8 @@ export function renderBubbleWorld(
   // 0. Sunlit Frutiger Aero light rays & serene sky bokeh
   drawAeroLightRays(ctx, world.width, world.height, world.time, options.reducedMotion);
   drawSkyBokeh(ctx, world.width, world.height, world.time, options.reducedMotion);
+
+  drawFeverSky(ctx, world);
 
   // Subtle Fresh Catch sunlit-mint low-sky warmth once unlocked (zero UI clutter!)
   if (world.upgrades.fresh > 0) {
@@ -1341,6 +1394,8 @@ export function renderBubbleWorld(
     ctx.restore();
   }
   ctx.restore();
+
+  drawFeverTitle(ctx, world, options.reducedMotion);
 
   if (shaking) {
     ctx.restore();

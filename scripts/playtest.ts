@@ -310,7 +310,7 @@ export function playThrough(
 
 /** A save at a given stage: what a cheapest-first player owns once they have spent `budget`. */
 export function saveAtBudget(budget: number, mode: EquipModeId): SavedGameData {
-  const upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0 };
+  const upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 };
   const modes = { rapid: 0, splash: 0, chain: 0 };
   const save: SavedGameData = { pops: 0, totalPopped: budget, upgrades, modes, equippedMode: mode };
   let left = budget;

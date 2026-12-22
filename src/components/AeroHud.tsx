@@ -1,7 +1,9 @@
 import React from 'react';
-import { formatCompactNumber, type ProgressState } from '../game/bubbleEngine';
+import { formatCompactNumber, type BubbleWorld, type ProgressState } from '../game/bubbleEngine';
+import { BoostMeter } from './BoostMeter';
 
 interface AeroHudProps {
+  worldRef: React.RefObject<BubbleWorld | null>;
   progress: ProgressState;
   pulseKey: number;
   muted: boolean;
@@ -11,6 +13,7 @@ interface AeroHudProps {
 }
 
 export const AeroHud: React.FC<AeroHudProps> = ({
+  worldRef,
   progress,
   pulseKey,
   muted,
@@ -19,6 +22,8 @@ export const AeroHud: React.FC<AeroHudProps> = ({
   onTogglePause,
 }) => {
   const pct = Math.round(progress.ratio * 100);
+  const showStreak = progress.upgrades.streak > 0;
+  const showFever = progress.upgrades.fever > 0;
 
   return (
     <div
@@ -27,74 +32,79 @@ export const AeroHud: React.FC<AeroHudProps> = ({
     >
       <div className="relative mx-auto flex max-w-6xl items-start justify-between gap-3 sm:justify-center">
         {/* Minimalist Liquid Glass currency + Tier progress cluster */}
-        <div
-          key={pulseKey}
-          className={`flex flex-col items-start sm:items-center ${pulseKey > 0 ? 'animate-aero-pulse' : ''}`}
-          data-testid="hud-progress-cluster"
-          data-pop-count={progress.pops}
-          data-total-popped={progress.totalPopped}
-          data-level={progress.level}
-          data-progress={pct}
-        >
-          <div className="flex items-baseline gap-2">
-            <span
-              data-testid="pop-count"
-              className="font-display text-4xl sm:text-5xl font-bold leading-none text-white tabular-nums tracking-tight"
-              style={{
-                WebkitTextStroke: '1.5px rgba(8, 84, 146, 0.54)',
-                paintOrder: 'stroke fill',
-                textShadow:
-                  '0 3px 14px rgba(4, 62, 114, 0.36), 0 1px 2px rgba(4, 62, 114, 0.5)',
-              }}
-            >
-              {formatCompactNumber(progress.pops)}
-            </span>
-            <span
-              className="text-xs sm:text-sm font-bold text-white/95 tracking-wide"
-              style={{
-                WebkitTextStroke: '2px rgba(6, 74, 130, 0.72)',
-                paintOrder: 'stroke fill',
-              }}
-            >
-              pops
-            </span>
-          </div>
-
-          {/* Glossy Liquid Glass progress bar */}
+        <div className="flex flex-col items-start sm:items-center">
           <div
-            role="progressbar"
-            aria-label="Tier progress"
-            aria-valuemin={0}
-            aria-valuemax={progress.levelTarget}
-            aria-valuenow={progress.popsInLevel}
-            className="aero-meter-shell mt-1.5 h-3 w-44 sm:w-68 overflow-hidden rounded-full p-[2px]"
+            key={pulseKey}
+            className={`flex flex-col items-start sm:items-center ${pulseKey > 0 ? 'animate-aero-pulse' : ''}`}
+            data-testid="hud-progress-cluster"
+            data-pop-count={progress.pops}
+            data-total-popped={progress.totalPopped}
+            data-level={progress.level}
+            data-progress={pct}
           >
+            <div className="flex items-baseline gap-2">
+              <span
+                data-testid="pop-count"
+                className="font-display text-4xl sm:text-5xl font-bold leading-none text-white tabular-nums tracking-tight"
+                style={{
+                  WebkitTextStroke: '1.5px rgba(8, 84, 146, 0.54)',
+                  paintOrder: 'stroke fill',
+                  textShadow:
+                    '0 3px 14px rgba(4, 62, 114, 0.36), 0 1px 2px rgba(4, 62, 114, 0.5)',
+                }}
+              >
+                {formatCompactNumber(progress.pops)}
+              </span>
+              <span
+                className="text-xs sm:text-sm font-bold text-white/95 tracking-wide"
+                style={{
+                  WebkitTextStroke: '2px rgba(6, 74, 130, 0.72)',
+                  paintOrder: 'stroke fill',
+                }}
+              >
+                pops
+              </span>
+            </div>
+
+            {/* Glossy Liquid Glass progress bar */}
             <div
-              className="aero-meter-fill h-full w-full rounded-full"
-              style={{
-                transform: `scaleX(${Math.max(0.015, progress.ratio)})`,
-                opacity: progress.popsInLevel === 0 ? 0.45 : 1,
-              }}
-            />
-          </div>
+              role="progressbar"
+              aria-label="Tier progress"
+              aria-valuemin={0}
+              aria-valuemax={progress.levelTarget}
+              aria-valuenow={progress.popsInLevel}
+              className="aero-meter-shell mt-1.5 h-3 w-44 sm:w-68 overflow-hidden rounded-full p-[2px]"
+            >
+              <div
+                className="aero-meter-fill h-full w-full rounded-full"
+                style={{
+                  transform: `scaleX(${Math.max(0.015, progress.ratio)})`,
+                  opacity: progress.popsInLevel === 0 ? 0.45 : 1,
+                }}
+              />
+            </div>
 
-          {/* Clean unboxed typographic metadata */}
-          <div
-            className="mt-1 flex items-center gap-2 text-xs font-bold text-white tabular-nums tracking-wide"
-            style={{
-              WebkitTextStroke: '2.2px rgba(6, 74, 130, 0.78)',
-              paintOrder: 'stroke fill',
-              textShadow: '0 1px 4px rgba(4, 52, 98, 0.55)',
-            }}
-          >
-            <span>Tier {progress.level}</span>
-            <span aria-hidden="true" className="opacity-85">
-              ·
-            </span>
-            <span>
-              {formatCompactNumber(progress.popsInLevel)} / {formatCompactNumber(progress.levelTarget)}
-            </span>
+            {/* Clean unboxed typographic metadata */}
+            <div
+              className="mt-1 flex items-center gap-2 text-xs font-bold text-white tabular-nums tracking-wide"
+              style={{
+                WebkitTextStroke: '2.2px rgba(6, 74, 130, 0.78)',
+                paintOrder: 'stroke fill',
+                textShadow: '0 1px 4px rgba(4, 52, 98, 0.55)',
+              }}
+            >
+              <span>Tier {progress.level}</span>
+              <span aria-hidden="true" className="opacity-85">
+                ·
+              </span>
+              <span>
+                {formatCompactNumber(progress.popsInLevel)} / {formatCompactNumber(progress.levelTarget)}
+              </span>
+            </div>
           </div>
+          {(showStreak || showFever) && (
+            <BoostMeter worldRef={worldRef} showStreak={showStreak} showFever={showFever} />
+          )}
         </div>
 
         {/* Compact top-right utility buttons (Mute [M], Pause [P]) */}

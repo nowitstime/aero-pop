@@ -40,6 +40,12 @@ import {
   STORAGE_KEY,
   type Bubble,
   type BubbleKind,
+  FEVER_METER_FULL,
+  parseRawSave,
+  getFeverMultiplier,
+  getFeverSeconds,
+  getIncomeBoost,
+  STREAK_FULL_HITS,
 } from './bubbleEngine';
 
 function createSeededRng(seed = 42): () => number {
@@ -156,7 +162,7 @@ test('Crystals are gated behind Prism Rarity Lv 3+ and HP stays above Pop Power'
   const earlyWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 2, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 2, pins: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   for (let i = 0; i < 120; i++) {
@@ -176,7 +182,7 @@ test('Crystals are gated behind Prism Rarity Lv 3+ and HP stays above Pop Power'
   const crystalWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   crystalWorld.bubbles = [makeBubble(1, 500, 400, { kind: 'crystal', hp: 3, baseValue: 10 })];
@@ -207,7 +213,7 @@ test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay
   const lockedWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 4, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 4, pins: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   lockedWorld.bossTimer = 0.01;
@@ -217,7 +223,7 @@ test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay
   const bossWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 5, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 5, pins: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   bossWorld.bubbles = [];
@@ -261,7 +267,7 @@ test('Fresh Catch rewards low manual pops, ignores passive Sky Spikes, and empty
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 10, power: 0, rarity: 0, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 10, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   world.bubbles = [
@@ -406,7 +412,7 @@ test('enableActivePlay=false prevents Splash, Chain, Rapid, Spikes, and Bosses f
     1440,
     900,
     {
-      upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 10 },
+      upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 10, streak: 0, bounty: 0, fever: 0 },
       modes: { rapid: 1, splash: 1, chain: 8 },
       equippedMode: 'chain',
     },
@@ -518,7 +524,7 @@ function createSpikeWorld(pins: number, power = 0) {
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power, rarity: 0, pins } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power, rarity: 0, pins, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   world.spawnTimer = 99;
@@ -578,7 +584,7 @@ test('higher-value spectrum bubbles remain smaller', () => {
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 10, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 10, pins: 0, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   let commonSum = 0;
@@ -604,7 +610,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
   const infState = computeProgressState(
     Infinity,
     Infinity,
-    { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0 },
+    { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 },
     { rapid: 0, splash: 0, chain: 0 },
     'tap'
   );
@@ -639,7 +645,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
       [LEGACY_STORAGE_V4]: JSON.stringify({
         pops: 120,
         totalPopped: 80,
-        upgrades: { pins: 4 },
+        upgrades: { pins: 4, streak: 0, bounty: 0, fever: 0 },
         modes: { splash: 3 },
         equippedMode: 'ricochet',
       }),
@@ -667,7 +673,7 @@ test('resizeWorld clamps bubble positions and re-syncs Sky Spikes', () => {
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 6 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 6, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   world.bubbles = [makeBubble(1, 1400, 400, { radius: 30 })];
@@ -710,7 +716,7 @@ test('a crystal surviving a Sky Spike plays the deflect sound', () => {
   const world = createInitialWorld(
     800,
     700,
-    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 1 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 1, streak: 0, bounty: 0, fever: 0 } },
     rng
   );
   world.bubbles = [makeBubble(1, world.pins[0].x, world.pins[0].y, { hp: 50 })];
@@ -734,7 +740,7 @@ test('adoptSavedProgress takes upgrades from another tab and keeps unsaved pops'
     {
       pops: 978,
       totalPopped: 1000,
-      upgrades: { flow: 0, value: 1, fresh: 0, power: 0, rarity: 0, pins: 2 },
+      upgrades: { flow: 0, value: 1, fresh: 0, power: 0, rarity: 0, pins: 2, streak: 0, bounty: 0, fever: 0 },
       modes: { rapid: 0, splash: 0, chain: 0 },
       equippedMode: 'tap',
     },
@@ -769,4 +775,103 @@ test('a damaged save is restored from the backup', () => {
   } finally {
     g.window = originalWindow;
   }
+});
+
+function createBoostWorld(upgrades: { streak?: number; bounty?: number; fever?: number }, rarity = 0) {
+  const rng = createSeededRng(77);
+  const world = createInitialWorld(
+    1440,
+    900,
+    {
+      upgrades: {
+        flow: 0,
+        value: 0,
+        fresh: 0,
+        power: 0,
+        rarity,
+        pins: 0,
+        streak: 0,
+        bounty: 0,
+        fever: 0,
+        ...upgrades,
+      },
+    },
+    rng
+  );
+  world.spawnTimer = 99;
+  world.bubbles = [];
+  /** Places one plain bubble and pops it, returning the payout */
+  const popOne = (): number => {
+    world.bubbles = [];
+    const b = createBubble(world, rng, 450);
+    b.kind = 'normal';
+    b.hp = 1;
+    b.maxHp = 1;
+    b.baseValue = 100;
+    world.bubbles.push(b);
+    return popBubbleAt(world, b.x, b.y, rng).valueEarned;
+  };
+  return { world, rng, popOne };
+}
+
+test('Pop Streak raises income with hits in a row, survives a miss, and drains when idle', () => {
+  const { world, rng, popOne } = createBoostWorld({ streak: 20 });
+  for (let i = 0; i < STREAK_FULL_HITS; i++) popOne();
+  assert.equal(popOne(), 150);
+
+  world.bubbles = [];
+  popBubbleAt(world, 700, 450, rng);
+  assert.ok(world.streakHits > 30 && world.streakHits < 40, 'a miss costs about a third');
+
+  for (let i = 0; i < 120; i++) stepWorld(world, 1 / 60, rng);
+  assert.ok(world.streakHits > 30, 'a short pause keeps the streak');
+  for (let i = 0; i < 180; i++) stepWorld(world, 1 / 60, rng);
+  assert.equal(world.streakHits, 0);
+  assert.equal(popOne() < 103, true);
+});
+
+test('Streak and Fever do nothing until they are bought', () => {
+  const { world, popOne } = createBoostWorld({});
+  for (let i = 0; i < 400; i++) assert.equal(popOne(), 100);
+  assert.equal(world.feverMeter, 0);
+  assert.equal(getIncomeBoost(world), 1);
+});
+
+test('Bubble Fever starts when its meter fills, multiplies pops, then ends', () => {
+  const { world, rng, popOne } = createBoostWorld({ fever: 5 });
+  world.feverMeter = FEVER_METER_FULL - 0.5;
+  assert.equal(popOne(), Math.round(100 * getFeverMultiplier(5)));
+  assert.equal(world.feverLeft, getFeverSeconds(5));
+  assert.equal(world.feverMeter, 0);
+
+  for (let i = 0; i < getFeverSeconds(5) * 60 + 2; i++) stepWorld(world, 1 / 60, rng);
+  assert.equal(world.feverLeft, 0);
+  assert.equal(popOne(), 100);
+});
+
+test('Boss Bounty pays seconds of recent income, more for tougher bosses, and never less than before', () => {
+  const kill = (bounty: number, income: number, hpScale: number): number => {
+    const { world, rng } = createBoostWorld({ bounty }, 5);
+    const boss = createBossBubble(world, rng);
+    boss.y = 450;
+    boss.maxHp *= hpScale;
+    boss.hp = 1;
+    world.bubbles = [boss];
+    world.recentIncome = income;
+    return popBubbleAt(world, boss.x, boss.y, rng).valueEarned;
+  };
+  const plain = kill(0, 1000, 1);
+  assert.equal(kill(10, 0, 1), plain);
+  assert.equal(kill(10, 1000, 1), 10_000);
+  assert.equal(kill(10, 1000, 4), 40_000);
+});
+
+test('Saves from before the new upgrades load with them at level 0', () => {
+  const save = parseRawSave(
+    JSON.stringify({ pops: 5, totalPopped: 9, upgrades: { flow: 3, pins: 2 }, modes: {}, equippedMode: 'tap' })
+  );
+  assert.equal(save?.upgrades.flow, 3);
+  assert.equal(save?.upgrades.streak, 0);
+  assert.equal(save?.upgrades.fever, 0);
+  assert.equal(save?.upgrades.bounty, 0);
 });

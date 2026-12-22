@@ -458,6 +458,9 @@ export default function App() {
         else if (key === '4') handleBuyPassive('power');
         else if (key === '5') handleBuyPassive('rarity');
         else if (key === '6') handleBuyPassive('pins');
+        else if (key === '8') handleBuyPassive('streak');
+        else if (key === '9') handleBuyPassive('bounty');
+        else if (key === '0') handleBuyPassive('fever');
         else if (key === '7') {
           const eq = worldRef.current?.equippedMode;
           if (eq && eq !== 'tap') handleUpgradeMode(eq);
@@ -871,6 +874,7 @@ export default function App() {
       {gameState !== 'title' && (
         <>
           <AeroHud
+            worldRef={worldRef}
             progress={progress}
             pulseKey={pulseKey}
             muted={muted}

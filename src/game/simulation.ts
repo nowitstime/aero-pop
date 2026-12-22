@@ -1,7 +1,17 @@
 import {
   computeLevelFromTotal,
   computeProgressState,
+  FEVER_METER_FULL,
   getBossBaseValue,
+  getBossBountySeconds,
+  getFeverMultiplier,
+  getFeverSeconds,
+  getStreakMultiplier,
+  RAPID_STREAK_HITS_PER_SECOND,
+  STREAK_DRAIN_PER_SECOND,
+  STREAK_FULL_HITS,
+  STREAK_GRACE_SECONDS,
+  STREAK_MISS_KEEP,
   getBossHp,
   getBossSpawnInterval,
   getBubbleLiveHue,
@@ -391,6 +401,9 @@ export function createInitialWorld(
     power: sanitizeNonNegInt(saved?.upgrades?.power, PASSIVE_UPGRADE_CONFIGS.power.maxLevel),
     rarity: sanitizeNonNegInt(saved?.upgrades?.rarity, PASSIVE_UPGRADE_CONFIGS.rarity.maxLevel),
     pins: sanitizeNonNegInt(saved?.upgrades?.pins, PASSIVE_UPGRADE_CONFIGS.pins.maxLevel),
+    streak: sanitizeNonNegInt(saved?.upgrades?.streak, PASSIVE_UPGRADE_CONFIGS.streak.maxLevel),
+    bounty: sanitizeNonNegInt(saved?.upgrades?.bounty, PASSIVE_UPGRADE_CONFIGS.bounty.maxLevel),
+    fever: sanitizeNonNegInt(saved?.upgrades?.fever, PASSIVE_UPGRADE_CONFIGS.fever.maxLevel),
   };
   const modes: ModeLevels = {
     rapid: sanitizeNonNegInt(saved?.modes?.rapid, MODE_CONFIGS.rapid.maxLevel),
@@ -428,6 +441,11 @@ export function createInitialWorld(
     modes,
     equippedMode,
     rapid: { held: false, x: safeW * 0.5, y: safeH * 0.5, cooldown: 0, fireFlash: 0 },
+    streakHits: 0,
+    streakIdle: 0,
+    feverMeter: 0,
+    feverLeft: 0,
+    recentIncome: 0,
     pins: [],
     bubbles: [],
     waves: Array.from({ length: MAX_WAVES }, createEmptyWave),
@@ -510,6 +528,37 @@ function applyPopBreeze(world: BubbleWorld, x: number, y: number, strength: numb
   }
 }
 
+/** Time constant of the recent-income average that Boss Bounty pays from */
+const RECENT_INCOME_SECONDS = 20;
+
+/** Current payout multiplier from Pop Streak and Bubble Fever together */
+export function getIncomeBoost(world: BubbleWorld): number {
+  const fever = world.feverLeft > 0 ? getFeverMultiplier(world.upgrades.fever) : 1;
+  return getStreakMultiplier(world.upgrades.streak, world.streakHits) * fever;
+}
+
+/** Counts a hand hit toward the streak and the Fever meter, starting Fever when it fills. */
+function registerHit(world: BubbleWorld, hits: number, soundEvents: SoundEvent[]): void {
+  world.streakHits = Math.min(STREAK_FULL_HITS, world.streakHits + hits);
+  world.streakIdle = 0;
+  if (world.upgrades.fever <= 0 || world.feverLeft > 0) return;
+  world.feverMeter += hits * (1 + world.streakHits / STREAK_FULL_HITS);
+  if (world.feverMeter >= FEVER_METER_FULL) {
+    world.feverMeter = 0;
+    world.feverLeft = getFeverSeconds(world.upgrades.fever);
+    soundEvents.push({ type: 'feverStart' });
+  }
+}
+
+function stepStreakAndFever(world: BubbleWorld, dt: number): void {
+  world.streakIdle += dt;
+  if (world.streakIdle > STREAK_GRACE_SECONDS && world.streakHits > 0) {
+    world.streakHits = Math.max(0, world.streakHits - STREAK_DRAIN_PER_SECOND * dt);
+  }
+  world.feverLeft = Math.max(0, world.feverLeft - dt);
+  world.recentIncome *= Math.exp(-dt / RECENT_INCOME_SECONDS);
+}
+
 function damageBubbleAtIndex(
   world: BubbleWorld,
   index: number,
@@ -541,7 +590,16 @@ function damageBubbleAtIndex(
 
   world.bubbles.splice(index, 1);
   const freshMult = getFreshCatchMultiplier(bubble.y, world.height, world.upgrades.fresh, isManual);
-  const payout = getBubblePayout(bubble, world.upgrades.value, freshMult);
+  let basePayout = getBubblePayout(bubble, world.upgrades.value, freshMult);
+  if (wasBoss) {
+    // Tougher bosses pay proportionally more, so long fights are worth it
+    const toughness = Math.max(1, bubble.maxHp / getBossHp(world.upgrades.power, world.upgrades.rarity));
+    const bounty = world.recentIncome * getBossBountySeconds(world.upgrades.bounty) * toughness;
+    basePayout = Math.max(basePayout, Math.round(bounty));
+  } else {
+    world.recentIncome += basePayout / RECENT_INCOME_SECONDS;
+  }
+  const payout = Math.round(basePayout * getIncomeBoost(world));
   world.pops += payout;
   world.totalPopped += payout;
   if (isManual) chargeSpikesFromPop(world);
@@ -847,6 +905,8 @@ export function stepWorld(
 
   stepSpikes(world, simDt, enableActivePlay, reducedMotion);
 
+  if (enableActivePlay) stepStreakAndFever(world, dt);
+
   let poppedCount = 0;
   let crackedCount = 0;
   let crystalShattered = false;
@@ -874,6 +934,8 @@ export function stepWorld(
   ) {
     const volley = fireRapidVolley(world, world.rapid.x, world.rapid.y, rng);
     if (volley.fired) {
+      const rate = Math.max(0.5, getRapidFireRate(world.modes.rapid));
+      registerHit(world, Math.min(1, RAPID_STREAK_HITS_PER_SECOND / rate), soundEvents);
       rapidFired = true;
       poppedCount += volley.poppedCount;
       crackedCount += volley.crackedCount;
@@ -1216,6 +1278,7 @@ export function popBubbleAt(
 
     const volley = fireRapidVolley(world, x, y, rng, hitIndex, coolingDown);
     soundEvents.push(...volley.soundEvents);
+    if (volley.fired) registerHit(world, 1, soundEvents);
     const nextProgress = getWorldSnapshot(world);
     const leveledUp = nextProgress.level > prevProgress.level;
     if (leveledUp) {
@@ -1240,6 +1303,7 @@ export function popBubbleAt(
 
   const hitIndex = findTopmostBubbleIndexAt(world, x, y);
   if (hitIndex === -1) {
+    world.streakHits *= STREAK_MISS_KEEP;
     spawnTapRipple(world, x, y);
     return {
       hit: false,
@@ -1256,6 +1320,7 @@ export function popBubbleAt(
     };
   }
 
+  registerHit(world, 1, soundEvents);
   const damage = getPopDamage(world.upgrades.power);
   const splashLv = mode === 'splash' ? world.modes.splash : 0;
   const shockwaveRadius = splashLv > 0 ? getSplashRadius(splashLv) : undefined;
@@ -1403,7 +1468,7 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.totalPopped = 0;
   world.cachedLevel = 1;
   world.cachedTotalPopped = 0;
-  world.upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0 };
+  world.upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 };
   world.modes = { rapid: 0, splash: 0, chain: 0 };
   world.equippedMode = 'tap';
   world.spawnTimer = 0.4;
@@ -1413,6 +1478,11 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.rapid.held = false;
   world.rapid.cooldown = 0;
   world.rapid.fireFlash = 0;
+  world.streakHits = 0;
+  world.streakIdle = 0;
+  world.feverMeter = 0;
+  world.feverLeft = 0;
+  world.recentIncome = 0;
   world.bubbles = [];
 
   for (let i = 0; i < world.arcs.length; i++) world.arcs[i].active = false;

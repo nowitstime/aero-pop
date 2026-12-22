@@ -4,9 +4,12 @@ import {
   CRYSTAL_UNLOCK_RARITY_LEVEL,
   EQUIP_MODE_ORDER,
   formatCompactNumber,
+  getBossBountySeconds,
   getChainBranches,
   getChainTargets,
   getCrystalSpawnChance,
+  getFeverMultiplier,
+  getFeverSeconds,
   getFreshCatchMaxBonus,
   getPopDamage,
   getRapidBeams,
@@ -16,6 +19,7 @@ import {
   getSpikeRegrowSeconds,
   getSplashMaxHits,
   getSplashRadius,
+  getStreakMaxBonus,
   getTargetBubbleCount,
   getUpgradeConfig,
   getUpgradeCost,
@@ -185,6 +189,44 @@ function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
       </svg>
     );
   }
+  if (id === 'streak') {
+    return (
+      <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
+        <circle cx="5.6" cy="17.4" r="2.6" fill="#a6ebff" stroke="#0a66a8" strokeWidth="1.4" />
+        <circle cx="11" cy="12.4" r="3.4" fill="#7ef0c8" stroke="#0a66a8" strokeWidth="1.5" />
+        <circle cx="17.6" cy="6.8" r="4.4" fill="#ffe27a" stroke="#0a66a8" strokeWidth="1.6" />
+        <circle cx="16.2" cy="5.4" r="1.2" fill="#ffffff" />
+      </svg>
+    );
+  }
+  if (id === 'bounty') {
+    return (
+      <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
+        <path
+          d="M4 8L8.2 11.6L12 5.2L15.8 11.6L20 8L18.4 18H5.6L4 8Z"
+          fill="#ffd76a"
+          stroke="#0a66a8"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <path d="M7.6 15.2H16.4" stroke="#ffffff" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === 'fever') {
+    return (
+      <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="5" fill="#ffb84d" stroke="#0a66a8" strokeWidth="1.6" />
+        <circle cx="10.4" cy="10.4" r="1.3" fill="#ffffff" />
+        <path
+          d="M12 2.4V4.6M12 19.4V21.6M2.4 12H4.6M19.4 12H21.6M5.2 5.2L6.8 6.8M17.2 17.2L18.8 18.8M18.8 5.2L17.2 6.8M6.8 17.2L5.2 18.8"
+          stroke="#0a66a8"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
       <defs>
@@ -274,6 +316,24 @@ function getPassiveSummary(
     return level >= CRYSTAL_UNLOCK_RARITY_LEVEL
       ? `Prism ${level} → ${level + 1} · ${pct}% Crystal Orbs`
       : `Prism ×${level} → ×${level + 1} spectrum value`;
+  }
+  if (id === 'streak') {
+    const pct = (lv: number) => `${Number((getStreakMaxBonus(lv) * 100).toFixed(1))}%`;
+    if (level === 0) return 'Hits in a row raise all income';
+    return isMax ? `Up to +${pct(level)} income (Max)` : `Up to +${pct(level)} → +${pct(level + 1)} income`;
+  }
+  if (id === 'bounty') {
+    if (rarityLevel < BOSS_UNLOCK_RARITY_LEVEL) {
+      return `Bosses pay more (at Rarity Lv ${BOSS_UNLOCK_RARITY_LEVEL})`;
+    }
+    const cur = getBossBountySeconds(level);
+    if (level === 0) return 'Bosses pay seconds of your income';
+    return isMax ? `Bosses pay ${cur}s of income (Max)` : `Bosses pay ${cur}s → ${cur + 1}s of income`;
+  }
+  if (id === 'fever') {
+    if (level === 0) return 'Hits fill a meter for a big payday';
+    const cur = `×${getFeverMultiplier(level)} for ${getFeverSeconds(level).toFixed(1)}s`;
+    return isMax ? `${cur} (Max)` : `${cur} → ×${getFeverMultiplier(level + 1)}`;
   }
   const count = getSpikeCount(level);
   const nextCount = getSpikeCount(level + 1);

@@ -54,6 +54,27 @@ export const PASSIVE_UPGRADE_CONFIGS: Record<PassiveUpgradeId, UpgradeConfig> = 
     growth: 1.74,
     maxLevel: 20,
   },
+  streak: {
+    id: 'streak',
+    name: 'Pop Streak',
+    baseCost: 400,
+    growth: 2,
+    maxLevel: 20,
+  },
+  bounty: {
+    id: 'bounty',
+    name: 'Boss Bounty',
+    baseCost: 1500,
+    growth: 2.3,
+    maxLevel: 15,
+  },
+  fever: {
+    id: 'fever',
+    name: 'Bubble Fever',
+    baseCost: 25000,
+    growth: 1.95,
+    maxLevel: 15,
+  },
 };
 
 export const MODE_CONFIGS: Record<UnlockableModeId, UpgradeConfig> = {
@@ -87,6 +108,9 @@ export const PASSIVE_UPGRADE_ORDER: PassiveUpgradeId[] = [
   'power',
   'rarity',
   'pins',
+  'streak',
+  'bounty',
+  'fever',
 ];
 export const EQUIP_MODE_ORDER: EquipModeId[] = ['tap', 'rapid', 'splash', 'chain'];
 
@@ -110,14 +134,7 @@ export function formatCompactNumber(value: number): string {
 }
 
 export function getUpgradeConfig(id: AnyUpgradeId): UpgradeConfig {
-  if (
-    id === 'flow' ||
-    id === 'value' ||
-    id === 'fresh' ||
-    id === 'power' ||
-    id === 'rarity' ||
-    id === 'pins'
-  ) {
+  if (id !== 'rapid' && id !== 'splash' && id !== 'chain') {
     return PASSIVE_UPGRADE_CONFIGS[id];
   }
   return MODE_CONFIGS[id];
@@ -167,6 +184,46 @@ export function getFreshCatchMultiplier(
   const bottomBand = h * 0.92;
   const depthRatio = Math.max(0, Math.min(1, (bubbleY - topBand) / Math.max(1, bottomBand - topBand)));
   return 1 + getFreshCatchMaxBonus(freshLevel) * depthRatio;
+}
+
+/** Hits in a row that earn the full Pop Streak bonus */
+export const STREAK_FULL_HITS = 50;
+/** Seconds without a hit before the streak starts to drain */
+export const STREAK_GRACE_SECONDS = 2.5;
+export const STREAK_DRAIN_PER_SECOND = 20;
+/** Share of the streak kept after a missed tap */
+export const STREAK_MISS_KEEP = 2 / 3;
+/** Rapid's auto-fire builds the streak like a steady tapper, however fast it shoots */
+export const RAPID_STREAK_HITS_PER_SECOND = 2.5;
+
+/** Largest Pop Streak income bonus: +2.5% per level, +50% at Lv 20 */
+export function getStreakMaxBonus(streakLevel: number): number {
+  const lv = Math.max(0, Math.min(PASSIVE_UPGRADE_CONFIGS.streak.maxLevel, Math.floor(streakLevel)));
+  return lv * 0.025;
+}
+
+export function getStreakMultiplier(streakLevel: number, hits: number): number {
+  return 1 + getStreakMaxBonus(streakLevel) * Math.max(0, Math.min(1, hits / STREAK_FULL_HITS));
+}
+
+/** Fever meter size. One hit adds 1, or up to 2 on a full streak. */
+export const FEVER_METER_FULL = 260;
+
+/** Payout multiplier while Bubble Fever runs: 2.1x at Lv 1 -> 3.5x at Lv 15 */
+export function getFeverMultiplier(feverLevel: number): number {
+  if (feverLevel <= 0) return 1;
+  return Number((2 + Math.min(PASSIVE_UPGRADE_CONFIGS.fever.maxLevel, Math.floor(feverLevel)) * 0.1).toFixed(1));
+}
+
+/** Bubble Fever length: 6.3s at Lv 1 -> 10.5s at Lv 15 */
+export function getFeverSeconds(feverLevel: number): number {
+  if (feverLevel <= 0) return 0;
+  return 6 + Math.min(PASSIVE_UPGRADE_CONFIGS.fever.maxLevel, Math.floor(feverLevel)) * 0.3;
+}
+
+/** Boss Bounty: a boss pays at least this many seconds of recent income */
+export function getBossBountySeconds(bountyLevel: number): number {
+  return Math.max(0, Math.min(PASSIVE_UPGRADE_CONFIGS.bounty.maxLevel, Math.floor(bountyLevel)));
 }
 
 /** Pop damage per hit: 1 at Lv 0, scales smoothly to 69 at Lv 25 for shattering endgame crystals & bosses */
