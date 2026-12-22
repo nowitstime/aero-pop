@@ -32,14 +32,11 @@ import {
   getSpikeGlideSpeed,
   getSpikeReach,
   getSpikeRegrowSeconds,
-  getSplashMaxHits,
-  getSplashRadius,
   getTargetBubbleCount,
   getTitanBaseValue,
   getTitanHp,
   getTitanPayoutSeconds,
   getUpgradeCost,
-  hasSplashEcho,
   isBossUnlocked,
   isTitanUnlocked,
   isUpgradeMaxed,
@@ -59,7 +56,6 @@ import {
   createEmptyDroplet,
   createEmptyRapidBeam,
   createEmptyRing,
-  createEmptyWave,
   enqueueChainHop,
   MAX_ARCS,
   MAX_CHAIN_QUEUE,
@@ -67,13 +63,11 @@ import {
   MAX_DROPLETS,
   MAX_RAPID_BEAMS,
   MAX_RINGS,
-  MAX_WAVES,
   spawnChainArc,
   spawnCrackSparks,
   spawnPayoutCue,
   spawnPopEffects,
   spawnRapidBeam,
-  spawnSplashWave,
   spawnTapRipple,
 } from './effects';
 import { sanitizeNonNegInt } from './storage';
@@ -343,7 +337,7 @@ export function createBossBubble(world: BubbleWorld, rng: Rng = Math.random): Bu
   const radius = isCompact ? 23 + rng() * 5 : 26 + rng() * 6;
   const margin = radius + 28;
   const swayAmp = 16 + rng() * 8;
-  // Rise clear of the Upgrades button, which floats over the right edge
+  // Rise clear of the popper switch and the Upgrades button, which float over the right edge
   const buttonWidth = isCompact ? 190 : 205;
   const maxX = Math.max(margin + 20, world.width - buttonWidth - radius - swayAmp);
   const baseX = margin + rng() * (maxX - margin);
@@ -433,17 +427,11 @@ export function createInitialWorld(
   };
   const modes: ModeLevels = {
     rapid: sanitizeNonNegInt(saved?.modes?.rapid, MODE_CONFIGS.rapid.maxLevel),
-    splash: sanitizeNonNegInt(saved?.modes?.splash, MODE_CONFIGS.splash.maxLevel),
     chain: sanitizeNonNegInt(saved?.modes?.chain, MODE_CONFIGS.chain.maxLevel),
   };
 
   let equippedMode: EquipModeId = saved?.equippedMode ?? 'tap';
-  if (
-    equippedMode !== 'tap' &&
-    (equippedMode !== 'rapid' && equippedMode !== 'splash' && equippedMode !== 'chain'
-      ? true
-      : modes[equippedMode] <= 0)
-  ) {
+  if (equippedMode !== 'tap' && !(modes[equippedMode] > 0)) {
     equippedMode = 'tap';
   }
 
@@ -475,8 +463,6 @@ export function createInitialWorld(
     recentIncome: 0,
     pins: [],
     bubbles: [],
-    waves: Array.from({ length: MAX_WAVES }, createEmptyWave),
-    waveCursor: 0,
     chainQueue: Array.from({ length: MAX_CHAIN_QUEUE }, createEmptyChainHop),
     chainQueueCursor: 0,
     arcs: Array.from({ length: MAX_ARCS }, createEmptyArc),
@@ -636,7 +622,6 @@ function damageBubbleAtIndex(
   index: number,
   damage: number,
   rng: Rng,
-  shockwaveRadius?: number,
   isManual = true
 ): {
   bubble: Bubble;
@@ -699,7 +684,6 @@ function damageBubbleAtIndex(
     bubble.rarity,
     wasCrystal,
     rng,
-    shockwaveRadius,
     wasBoss,
     freshMult
   );
@@ -856,7 +840,7 @@ function fireRapidVolley(
     spawnRapidBeam(world, x, y, tx, ty, tHue);
     fired = true;
 
-    const dmgRes = damageBubbleAtIndex(world, targetIdx, damage, rng, undefined, true);
+    const dmgRes = damageBubbleAtIndex(world, targetIdx, damage, rng, true);
     if (!firstBubble) {
       firstBubble = dmgRes.bubble;
       firstWasCrystal = dmgRes.wasCrystal;
@@ -1027,41 +1011,6 @@ export function stepWorld(
   // Waiting with nothing to shoot doesn't bank extra shots
   world.rapid.cooldown = Math.max(0, world.rapid.cooldown);
 
-  // 2. Advance staged expanding Splash Waves (continue visual expansion even after hits exhausted)
-  for (let i = 0; i < world.waves.length; i++) {
-    const wave = world.waves[i];
-    if (!wave.active) continue;
-    if (wave.delay > 0) {
-      if (enableActivePlay) {
-        wave.delay -= dt;
-      }
-      continue;
-    }
-    wave.radius += wave.speed * dt;
-    if (enableActivePlay && wave.hitsRemaining > 0) {
-      for (let bIdx = world.bubbles.length - 1; bIdx >= 0 && wave.hitsRemaining > 0; bIdx--) {
-        const b = world.bubbles[bIdx];
-        if (wave.hitIds.includes(b.id) || !isBubbleInView(world, b)) continue;
-        const dist = Math.hypot(b.x - wave.x, b.y - wave.y);
-        if (dist <= wave.radius + b.radius * 0.45) {
-          wave.hitIds.push(b.id);
-          wave.hitsRemaining -= 1;
-          const dmgRes = damageBubbleAtIndex(world, bIdx, wave.damage, rng, undefined, true);
-          const out = recordPopOutcome(dmgRes, soundEvents, true);
-          poppedCount += out.popped;
-          crackedCount += out.cracked;
-          valueEarned += out.valueEarned;
-          if (out.crystalShattered) crystalShattered = true;
-          if (out.bossShattered) bossShattered = true;
-          if (out.rarity > highestRarity) highestRarity = out.rarity;
-        }
-      }
-    }
-    if (wave.radius >= wave.maxRadius) {
-      wave.active = false;
-    }
-  }
-
   // 3. Advance staged Prism Chain hops (active play only)
   if (enableActivePlay) {
     for (let i = 0; i < world.chainQueue.length; i++) {
@@ -1098,7 +1047,7 @@ export function stepWorld(
       chainHopped = true;
       soundEvents.push({ type: 'mode', mode: 'chain' });
 
-      const dmgRes = damageBubbleAtIndex(world, bestIdx, hop.damage, rng, undefined, true);
+      const dmgRes = damageBubbleAtIndex(world, bestIdx, hop.damage, rng, true);
       const out = recordPopOutcome(dmgRes, soundEvents, false);
       poppedCount += out.popped;
       crackedCount += out.cracked;
@@ -1171,7 +1120,7 @@ export function stepWorld(
         spike.recoilV -= Math.min(110, b.radius * 2.4);
         spike.vx += (b.x >= spike.x ? -1 : 1) * 40;
 
-        const dmgRes = damageBubbleAtIndex(world, i, spikeDamage, rng, undefined, false);
+        const dmgRes = damageBubbleAtIndex(world, i, spikeDamage, rng, false);
         const out = recordPopOutcome(dmgRes, soundEvents, true, 'pinDeflect');
         poppedCount += out.popped;
         crackedCount += out.cracked;
@@ -1422,8 +1371,6 @@ export function popBubbleAt(
 
   registerHit(world, 1, soundEvents);
   const damage = getPopDamage(world.upgrades.power);
-  const splashLv = mode === 'splash' ? world.modes.splash : 0;
-  const shockwaveRadius = splashLv > 0 ? getSplashRadius(splashLv) : undefined;
 
   const targetBubble = world.bubbles[hitIndex];
   const bx = targetBubble.x;
@@ -1433,28 +1380,9 @@ export function popBubbleAt(
   const bRarity = targetBubble.rarity;
   const bHue = getBubbleLiveHue(targetBubble, world.time);
 
-  const dmgRes = damageBubbleAtIndex(world, hitIndex, damage, rng, shockwaveRadius, true);
+  const dmgRes = damageBubbleAtIndex(world, hitIndex, damage, rng, true);
 
-  if (mode === 'splash' && world.modes.splash > 0) {
-    const radius = getSplashRadius(world.modes.splash);
-    const maxHits = getSplashMaxHits(world.modes.splash);
-    spawnSplashWave(world, bx, by, radius, damage, maxHits, bId, bHue, 0, false);
-    if (hasSplashEcho(world.modes.splash)) {
-      spawnSplashWave(
-        world,
-        bx,
-        by,
-        Math.round(radius * 0.82),
-        damage,
-        Math.max(2, Math.floor(maxHits * 0.65)),
-        bId,
-        (bHue + 42) % 360,
-        0.13,
-        true
-      );
-    }
-    soundEvents.push({ type: 'mode', mode: 'splash' });
-  } else if (mode === 'chain' && world.modes.chain > 0) {
+  if (mode === 'chain' && world.modes.chain > 0) {
     const lv = world.modes.chain;
     const branches = getChainBranches(lv);
     const hopsPerBranch = getChainTargets(lv);
@@ -1569,7 +1497,7 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.cachedLevel = 1;
   world.cachedTotalPopped = 0;
   world.upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 };
-  world.modes = { rapid: 0, splash: 0, chain: 0 };
+  world.modes = { rapid: 0, chain: 0 };
   world.equippedMode = 'tap';
   world.spawnTimer = 0.4;
   world.bossTimer = 26;
@@ -1588,7 +1516,6 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
 
   for (let i = 0; i < world.arcs.length; i++) world.arcs[i].active = false;
   for (let i = 0; i < world.rapidBeams.length; i++) world.rapidBeams[i].active = false;
-  for (let i = 0; i < world.waves.length; i++) world.waves[i].active = false;
   for (let i = 0; i < world.chainQueue.length; i++) world.chainQueue[i].active = false;
   for (let i = 0; i < world.droplets.length; i++) world.droplets[i].active = false;
   for (let i = 0; i < world.rings.length; i++) world.rings[i].active = false;

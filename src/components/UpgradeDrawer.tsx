@@ -17,21 +17,19 @@ import {
   getRapidReach,
   getSpikeCount,
   getSpikeRegrowSeconds,
-  getSplashMaxHits,
-  getSplashRadius,
   getStreakMaxBonus,
   getTargetBubbleCount,
   getUpgradeConfig,
   getUpgradeCost,
   getValueMultiplier,
-  hasSplashEcho,
   isUpgradeMaxed,
   PASSIVE_UPGRADE_ORDER,
-  type EquipModeId,
   type PassiveUpgradeId,
+  type AnyUpgradeId,
   type ProgressState,
   type UnlockableModeId,
 } from '../game/bubbleEngine';
+import { ModeIcon } from './ModeIcon';
 
 interface UpgradeDrawerProps {
   progress: ProgressState;
@@ -39,80 +37,7 @@ interface UpgradeDrawerProps {
   open: boolean;
   onToggleOpen: () => void;
   onBuyPassive: (id: PassiveUpgradeId) => void;
-  onSelectOrUnlockMode: (id: EquipModeId) => void;
   onUpgradeMode: (id: UnlockableModeId) => void;
-}
-
-function ModeIcon({ id, active }: { id: EquipModeId; active: boolean }) {
-  const stroke = active ? '#ffffff' : '#0a66a8';
-  const fill = active ? '#ffffff' : '#58d4ff';
-
-  if (id === 'tap') {
-    return (
-      <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
-        <circle
-          cx="12"
-          cy="12"
-          r="6.5"
-          fill={fill}
-          fillOpacity="0.28"
-          stroke={stroke}
-          strokeWidth="1.8"
-        />
-        <circle cx="10" cy="10" r="1.4" fill="#ffffff" />
-      </svg>
-    );
-  }
-  if (id === 'rapid') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        className={`h-5 w-5 shrink-0 ${active ? 'mode-icon-rapid' : ''}`}
-        fill="none"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="7.5" stroke={stroke} strokeWidth="1.5" strokeDasharray="4 2.5" />
-        <circle cx="12" cy="12" r="2.6" fill={fill} fillOpacity="0.85" stroke={stroke} strokeWidth="1.4" />
-        <path
-          d="M12 2.5V5M12 19V21.5M2.5 12H5M19 12H21.5"
-          stroke={stroke}
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  if (id === 'splash') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        className={`h-5 w-5 shrink-0 ${active ? 'mode-icon-splash' : ''}`}
-        fill="none"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="3.2" fill={fill} fillOpacity="0.48" stroke={stroke} strokeWidth="1.6" />
-        <circle cx="12" cy="12" r="8" stroke={stroke} strokeWidth="1.5" strokeDasharray="3.5 2.5" />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={`h-5 w-5 shrink-0 ${active ? 'mode-icon-chain' : ''}`}
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle cx="6.2" cy="16.8" r="2.5" fill={fill} fillOpacity="0.45" stroke={stroke} strokeWidth="1.5" />
-      <circle cx="17.8" cy="7.2" r="2.5" fill={fill} fillOpacity="0.45" stroke={stroke} strokeWidth="1.5" />
-      <path
-        d="M8.3 15L11.7 11.4L13.2 13L15.8 9.1"
-        stroke={stroke}
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }
 
 function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
@@ -242,27 +167,13 @@ function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
   );
 }
 
-const MODE_LABELS: Record<EquipModeId, string> = {
-  tap: 'Tap',
-  rapid: 'Rapid',
-  splash: 'Splash',
-  chain: 'Chain',
-};
-
-function getModeSubtitle(id: EquipModeId, level: number): string {
-  if (id === 'tap') return 'Crisp precision click popping';
+function getModeSubtitle(id: UnlockableModeId, level: number): string {
   if (id === 'rapid') {
     const lv = Math.max(1, level);
     const beams = getRapidBeams(lv);
     return level === 0
       ? 'Hold & drag sweeping auto-lock aura'
       : `Hold & drag · ${getRapidFireRate(lv)}/s · ${getRapidReach(lv)}px${beams > 1 ? ` · ${beams} beams` : ''}`;
-  }
-  if (id === 'splash') {
-    const lv = Math.max(1, level);
-    return level === 0
-      ? 'Expanding glass wave bursts nearby'
-      : `${getSplashRadius(lv)}px wave · ${getSplashMaxHits(lv)} hits${hasSplashEcho(lv) ? ' · Echo' : ''}`;
   }
   const lv = Math.max(1, level);
   const branches = getChainBranches(lv);
@@ -346,13 +257,76 @@ function getPassiveSummary(
     : `${count} → ${nextCount} spikes & faster regrowth`;
 }
 
+const UNLOCKABLE_MODES = EQUIP_MODE_ORDER.filter((id): id is UnlockableModeId => id !== 'tap');
+
+interface UpgradeRowProps {
+  id: AnyUpgradeId;
+  level: number;
+  pops: number;
+  open: boolean;
+  icon: React.ReactNode;
+  summary: string;
+  onBuy: () => void;
+}
+
+/** One line of the menu. Tapping anywhere on it buys the next level, and nothing else. */
+const UpgradeRow: React.FC<UpgradeRowProps> = ({ id, level, pops, open, icon, summary, onBuy }) => {
+  const cfg = getUpgradeConfig(id);
+  const maxed = isUpgradeMaxed(id, level);
+  const cost = getUpgradeCost(id, level);
+  const canAfford = !maxed && pops >= cost;
+
+  return (
+    <button
+      type="button"
+      disabled={!canAfford}
+      tabIndex={open ? 0 : -1}
+      data-testid={`upgrade-${id}`}
+      data-level={level}
+      data-cost={cost}
+      onClick={(e) => {
+        e.currentTarget.blur();
+        onBuy();
+      }}
+      className={`liquid-upgrade-btn flex w-full items-center gap-2.5 rounded-2xl p-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8] ${
+        canAfford
+          ? 'liquid-upgrade-btn-ready cursor-pointer text-[#053b66]'
+          : 'liquid-upgrade-btn-locked cursor-not-allowed text-[#0b4b78]/76'
+      }`}
+    >
+      {icon}
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[13px] font-bold leading-tight whitespace-nowrap">{cfg.name}</span>
+          <span className="text-[10px] font-semibold text-[#156496] tabular-nums whitespace-nowrap">
+            Lv {level}/{cfg.maxLevel}
+          </span>
+        </div>
+        <p className="mt-0.5 truncate text-[11px] text-[#18608c]/85 tabular-nums leading-tight">{summary}</p>
+      </div>
+
+      <span
+        className={`shrink-0 rounded-xl px-2.5 py-1 font-display text-xs font-bold tabular-nums whitespace-nowrap ${
+          maxed
+            ? 'text-[#15803d]'
+            : canAfford
+              ? 'bg-white/80 text-[#0560a6] shadow-xs'
+              : 'text-[#1a5f8a]/70'
+        }`}
+      >
+        {maxed ? 'Max' : formatCompactNumber(cost)}
+      </span>
+    </button>
+  );
+};
+
 export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
   progress,
   worldSize,
   open,
   onToggleOpen,
   onBuyPassive,
-  onSelectOrUnlockMode,
   onUpgradeMode,
 }) => {
   let affordableCount = 0;
@@ -362,8 +336,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
       affordableCount += 1;
     }
   }
-  for (const modeId of EQUIP_MODE_ORDER) {
-    if (modeId === 'tap') continue;
+  for (const modeId of UNLOCKABLE_MODES) {
     const lv = progress.modes[modeId];
     if (!isUpgradeMaxed(modeId, lv) && progress.pops >= getUpgradeCost(modeId, lv)) {
       affordableCount += 1;
@@ -372,10 +345,10 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
 
   return (
     <>
-      {/* Floating Right-Edge Toggle Tab when drawer is closed — keeps 100% of sky & green hills open */}
+      {/* Opens the menu from its own top edge, clear of the bubbles rising from below */}
       <div
-        style={{ marginBottom: 'env(safe-area-inset-bottom, 0px)' }}
-        className={`fixed right-3 sm:right-5 bottom-4 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 z-20 pointer-events-none transition-all duration-200 ${
+        style={{ marginTop: 'env(safe-area-inset-top, 0px)' }}
+        className={`fixed right-3 sm:right-5 top-[116px] sm:top-[96px] z-20 pointer-events-none transition-all duration-200 ${
           open ? 'opacity-0 translate-x-6 pointer-events-none' : 'opacity-100 translate-x-0'
         }`}
       >
@@ -383,7 +356,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
           type="button"
           data-testid="drawer-toggle"
           aria-expanded={open}
-          aria-label="Open upgrades and styles menu (U)"
+          aria-label="Open upgrades menu (U)"
           tabIndex={open ? -1 : 0}
           onClick={(e) => {
             e.currentTarget.blur();
@@ -400,7 +373,6 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
               strokeLinejoin="round"
             />
           </svg>
-          <ModeIcon id={progress.equippedMode} active={false} />
           <span>Upgrades</span>
           {affordableCount > 0 && (
             <span className="flex items-center gap-1 font-display font-bold text-[#0574c4] tabular-nums">
@@ -414,7 +386,7 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
       {/* Non-blocking Right-Side Liquid Glass Slide-Out Drawer (keep popping bubbles on the left!) */}
       <aside
         role="region"
-        aria-label="Upgrades and styles menu"
+        aria-label="Upgrades menu"
         aria-hidden={!open}
         data-testid="upgrade-drawer"
         data-open={open ? 'true' : 'false'}
@@ -465,118 +437,25 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
 
         {/* Scrollable Content */}
         <div className="aero-scroll flex-1 overflow-y-auto px-3 py-3 space-y-4">
-          {/* Section 1: Popper Styles */}
-          <section aria-label="Popper styles">
-            <div className="mb-1.5 flex items-center justify-between px-1">
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#156496]/85">
-                Popper Styles
-              </h3>
-              <span className="text-[11px] font-semibold text-[#156496]/75">
-                Active: {MODE_LABELS[progress.equippedMode]}
-              </span>
-            </div>
+          {/* Section 1: Poppers. Buying only; PopperSwitch changes the one in use */}
+          <section aria-label="Poppers">
+            <h3 className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-[#156496]/85">
+              Poppers
+            </h3>
 
             <div className="flex flex-col gap-1.5">
-              {EQUIP_MODE_ORDER.map((modeId) => {
-                const isTap = modeId === 'tap';
-                const cfg = isTap ? null : getUpgradeConfig(modeId);
-                const level = isTap ? 1 : progress.modes[modeId];
-                const unlocked = isTap || level > 0;
-                const equipped = progress.equippedMode === modeId;
-                const maxed = !isTap && isUpgradeMaxed(modeId, level);
-                const cost = isTap ? 0 : getUpgradeCost(modeId, level);
-                const canAfford = !isTap && !maxed && progress.pops >= cost;
-
-                return (
-                  <div
-                    key={modeId}
-                    data-testid={`mode-row-${modeId}`}
-                    className={`flex items-center gap-2 rounded-2xl p-2 transition-colors ${
-                      equipped
-                        ? 'liquid-mode-active text-white'
-                        : unlocked
-                          ? 'liquid-mode-idle text-[#053b66]'
-                          : 'liquid-upgrade-btn-locked text-[#0b4b78]/80'
-                    }`}
-                  >
-                    {/* Equip / Select Main Area */}
-                    <button
-                      type="button"
-                      disabled={!unlocked && !canAfford}
-                      tabIndex={open ? 0 : -1}
-                      data-testid={`mode-${modeId}`}
-                      aria-pressed={equipped}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        onSelectOrUnlockMode(modeId);
-                      }}
-                      className={`flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none ${
-                        unlocked || canAfford ? 'cursor-pointer' : 'cursor-not-allowed'
-                      }`}
-                    >
-                      <ModeIcon id={modeId} active={equipped} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[13px] font-bold leading-tight whitespace-nowrap">
-                            {MODE_LABELS[modeId]}
-                          </span>
-                          {!isTap && unlocked && cfg && (
-                            <span
-                              className={`text-[10px] font-semibold tabular-nums whitespace-nowrap ${
-                                equipped ? 'text-white/90' : 'text-[#156496]'
-                              }`}
-                            >
-                              Lv {level}/{cfg.maxLevel}
-                            </span>
-                          )}
-                        </div>
-                        <p
-                          className={`mt-0.5 truncate text-[11px] leading-tight ${
-                            equipped ? 'text-white/90' : 'text-[#18608c]/85'
-                          }`}
-                        >
-                          {getModeSubtitle(modeId, level)}
-                        </p>
-                      </div>
-                    </button>
-
-                    {/* Unlock / Upgrade Action Button */}
-                    {!isTap && (
-                      <button
-                        type="button"
-                        disabled={!canAfford}
-                        tabIndex={open ? 0 : -1}
-                        data-testid={`upgrade-${modeId}`}
-                        data-level={level}
-                        data-cost={cost}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          onUpgradeMode(modeId);
-                        }}
-                        className={`shrink-0 rounded-xl px-2.5 py-1.5 font-display text-[11px] font-bold tabular-nums whitespace-nowrap transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8] ${
-                          maxed
-                            ? equipped
-                              ? 'bg-white/25 text-white cursor-default'
-                              : 'bg-emerald-500/15 text-[#15803d] cursor-default'
-                            : canAfford
-                              ? equipped
-                                ? 'bg-white text-[#0560a6] shadow-sm cursor-pointer hover:scale-[1.03] active:scale-[0.98]'
-                                : 'liquid-upgrade-btn-ready text-[#055a9e] cursor-pointer hover:scale-[1.03] active:scale-[0.98]'
-                              : equipped
-                                ? 'bg-white/18 text-white/75 cursor-not-allowed'
-                                : 'bg-white/40 text-[#185c87]/65 cursor-not-allowed'
-                        }`}
-                      >
-                        {maxed
-                          ? 'Max'
-                          : unlocked
-                            ? `+ ${formatCompactNumber(cost)}`
-                            : formatCompactNumber(cost)}
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+              {UNLOCKABLE_MODES.map((id) => (
+                <UpgradeRow
+                  key={id}
+                  id={id}
+                  level={progress.modes[id]}
+                  pops={progress.pops}
+                  open={open}
+                  icon={<ModeIcon id={id} />}
+                  summary={getModeSubtitle(id, progress.modes[id])}
+                  onBuy={() => onUpgradeMode(id)}
+                />
+              ))}
             </div>
           </section>
 
@@ -590,59 +469,24 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
 
             <div className="flex flex-col gap-1.5">
               {PASSIVE_UPGRADE_ORDER.map((id) => {
-                const cfg = getUpgradeConfig(id);
                 const level = progress.upgrades[id];
-                const maxed = isUpgradeMaxed(id, level);
-                const cost = getUpgradeCost(id, level);
-                const canAfford = !maxed && progress.pops >= cost;
-
                 return (
-                  <button
+                  <UpgradeRow
                     key={id}
-                    type="button"
-                    disabled={!canAfford}
-                    tabIndex={open ? 0 : -1}
-                    data-testid={`upgrade-${id}`}
-                    data-level={level}
-                    data-cost={cost}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onBuyPassive(id);
-                    }}
-                    className={`liquid-upgrade-btn flex w-full items-center gap-2.5 rounded-2xl p-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8] ${
-                      canAfford
-                        ? 'liquid-upgrade-btn-ready cursor-pointer text-[#053b66]'
-                        : 'liquid-upgrade-btn-locked cursor-not-allowed text-[#0b4b78]/76'
-                    }`}
-                  >
-                    <PassiveIcon id={id} />
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[13px] font-bold leading-tight whitespace-nowrap">
-                          {cfg.name}
-                        </span>
-                        <span className="text-[10px] font-semibold text-[#156496] tabular-nums whitespace-nowrap">
-                          Lv {level}/{cfg.maxLevel}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 truncate text-[11px] text-[#18608c]/85 tabular-nums leading-tight">
-                        {getPassiveSummary(id, level, cfg.maxLevel, worldSize, progress.upgrades.rarity)}
-                      </p>
-                    </div>
-
-                    <span
-                      className={`shrink-0 rounded-xl px-2.5 py-1 font-display text-xs font-bold tabular-nums whitespace-nowrap ${
-                        maxed
-                          ? 'text-[#15803d]'
-                          : canAfford
-                            ? 'bg-white/80 text-[#0560a6] shadow-xs'
-                            : 'text-[#1a5f8a]/70'
-                      }`}
-                    >
-                      {maxed ? 'Max' : formatCompactNumber(cost)}
-                    </span>
-                  </button>
+                    id={id}
+                    level={level}
+                    pops={progress.pops}
+                    open={open}
+                    icon={<PassiveIcon id={id} />}
+                    summary={getPassiveSummary(
+                      id,
+                      level,
+                      getUpgradeConfig(id).maxLevel,
+                      worldSize,
+                      progress.upgrades.rarity
+                    )}
+                    onBuy={() => onBuyPassive(id)}
+                  />
                 );
               })}
             </div>

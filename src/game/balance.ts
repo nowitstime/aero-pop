@@ -85,13 +85,6 @@ export const MODE_CONFIGS: Record<UnlockableModeId, UpgradeConfig> = {
     growth: 1.76,
     maxLevel: 20,
   },
-  splash: {
-    id: 'splash',
-    name: 'Splash',
-    baseCost: 680,
-    growth: 1.78,
-    maxLevel: 20,
-  },
   chain: {
     id: 'chain',
     name: 'Chain',
@@ -112,7 +105,17 @@ export const PASSIVE_UPGRADE_ORDER: PassiveUpgradeId[] = [
   'bounty',
   'fever',
 ];
-export const EQUIP_MODE_ORDER: EquipModeId[] = ['tap', 'rapid', 'splash', 'chain'];
+export const EQUIP_MODE_ORDER: EquipModeId[] = ['tap', 'rapid', 'chain'];
+
+/** Poppers the player can use, in the order the switch button goes through them */
+export function getUnlockedModes(modes: ModeLevels): EquipModeId[] {
+  return EQUIP_MODE_ORDER.filter((id) => id === 'tap' || modes[id] > 0);
+}
+
+export function getNextMode(modes: ModeLevels, current: EquipModeId): EquipModeId {
+  const unlocked = getUnlockedModes(modes);
+  return unlocked[(unlocked.indexOf(current) + 1) % unlocked.length];
+}
 
 export const CRYSTAL_UNLOCK_RARITY_LEVEL = 3;
 export const BOSS_UNLOCK_RARITY_LEVEL = 5;
@@ -134,7 +137,7 @@ export function formatCompactNumber(value: number): string {
 }
 
 export function getUpgradeConfig(id: AnyUpgradeId): UpgradeConfig {
-  if (id !== 'rapid' && id !== 'splash' && id !== 'chain') {
+  if (id !== 'rapid' && id !== 'chain') {
     return PASSIVE_UPGRADE_CONFIGS[id];
   }
   return MODE_CONFIGS[id];
@@ -398,23 +401,6 @@ export function getRapidBeams(level: number): number {
   if (level >= 14) return 3;
   if (level >= 7) return 2;
   return 1;
-}
-
-/** Expanding Splash wave radius: 92px at Lv 1 -> massive 340px screen wave at Lv 20 */
-export function getSplashRadius(level: number): number {
-  const lv = Math.max(1, Math.min(MODE_CONFIGS.splash.maxLevel, Math.floor(level)));
-  return Math.round(92 + (lv - 1) * 13);
-}
-
-/** Max bubbles popped per Splash wave */
-export function getSplashMaxHits(level: number): number {
-  const lv = Math.max(1, Math.min(MODE_CONFIGS.splash.maxLevel, Math.floor(level)));
-  return Math.min(24, 2 + lv + Math.floor(lv / 4));
-}
-
-/** Splash spawns a glowing echo aftershock wave at Lv 8+ */
-export function hasSplashEcho(level: number): boolean {
-  return level >= 8;
 }
 
 /** Prism Chain jump count per branch: 2 hops at Lv 1 -> 18 hops at Lv 20 */

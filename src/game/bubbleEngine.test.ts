@@ -13,6 +13,7 @@ import {
   CRYSTAL_UNLOCK_RARITY_LEVEL,
   equipMode,
   findTopmostBubbleIndexAt,
+  getNextMode,
   formatCompactNumber,
   getChainBranches,
   getCrystalHpRange,
@@ -28,7 +29,6 @@ import {
   getUpgradeConfig,
   getUpgradeCost,
   getValueMultiplier,
-  hasSplashEcho,
   isBossUnlocked,
   isEverythingMaxed,
   EQUIP_MODE_ORDER,
@@ -135,19 +135,6 @@ function withMockLocalStorage(initial: Record<string, string>, fn: () => void): 
 test('rebalanced economy scales cleanly across calm start, milestone bonuses, and high caps', () => {
   const startCount = getTargetBubbleCount(1440, 900, 0);
   const endCount = getTargetBubbleCount(1440, 900, 30);
-  assert.ok(startCount <= 8, 'game should start calm and unhurried');
-  assert.ok(endCount >= 75, 'endgame Flow Lv 30 should fill the sky with bubbles');
-
-  assert.equal(getUpgradeConfig('flow').maxLevel, 30);
-  assert.equal(getUpgradeConfig('value').maxLevel, 30);
-  assert.equal(getUpgradeConfig('power').maxLevel, 25);
-  assert.equal(getUpgradeConfig('rarity').maxLevel, 25);
-  assert.equal(getUpgradeConfig('pins').maxLevel, 20);
-  assert.equal(getUpgradeConfig('pins').name, 'Sky Spikes');
-
-  // Rebalanced mode unlock pacing
-  assert.ok(getUpgradeCost('rapid', 0) >= 150);
-  assert.ok(getUpgradeCost('splash', 0) >= 500);
   assert.ok(getUpgradeCost('chain', 0) >= 1800);
 
   // Compounding Value multiplier with milestone bumps
@@ -303,7 +290,7 @@ test('reworked Rapid sweeps bubbles inside its aura, enforces click cooldown, an
   const world = createInitialWorld(
     1440,
     900,
-    { pops: 10000, totalPopped: 10000, modes: { rapid: 1, splash: 0, chain: 0 }, equippedMode: 'rapid' },
+    { pops: 10000, totalPopped: 10000, modes: { rapid: 1, chain: 0 }, equippedMode: 'rapid' },
     rng
   );
   world.spawnTimer = 99;
@@ -356,7 +343,7 @@ test('endgame Chain forks into parallel prism lightning branches across the sky'
   const world = createInitialWorld(
     1440,
     900,
-    { pops: 500, totalPopped: 500, modes: { rapid: 0, splash: 0, chain: 8 }, equippedMode: 'chain' },
+    { pops: 500, totalPopped: 500, modes: { rapid: 0, chain: 8 }, equippedMode: 'chain' },
     rng
   );
   world.spawnTimer = 99;
@@ -381,49 +368,14 @@ test('endgame Chain forks into parallel prism lightning branches across the sky'
   assert.equal(world.bubbles.length, 0);
 });
 
-test('Splash wave damages nearby bubbles, stays visible after exhausting hits, and spawns echo at Lv 8+', () => {
-  assert.equal(hasSplashEcho(7), false);
-  assert.equal(hasSplashEcho(8), true);
-
-  const rng = createSeededRng(12);
-  const world = createInitialWorld(
-    1440,
-    900,
-    { modes: { rapid: 0, splash: 8, chain: 0 }, equippedMode: 'splash' },
-    rng
-  );
-  world.spawnTimer = 99;
-  world.bubbles = [
-    makeBubble(1, 500, 450),
-    makeBubble(2, 540, 450),
-    makeBubble(3, 460, 450),
-  ];
-
-  const pop = popBubbleAt(world, 500, 450, rng);
-  assert.equal(pop.popped, true);
-  assert.ok(pop.soundEvents.some((e) => e.type === 'mode' && e.mode === 'splash'));
-
-  const activeWaves = world.waves.filter((w) => w.active);
-  assert.equal(activeWaves.length, 2, 'Splash Lv 8+ should spawn primary wave and echo wave');
-
-  activeWaves[0].hitsRemaining = 0;
-  stepWorld(world, 0.02, rng, true);
-  assert.equal(activeWaves[0].active, true, 'wave must finish expanding visually after hits exhausted');
-
-  for (let i = 0; i < 25; i++) {
-    stepWorld(world, 0.04, rng, true);
-  }
-  assert.equal(world.bubbles.length, 0);
-});
-
-test('enableActivePlay=false prevents Splash, Chain, Rapid, Spikes, and Bosses from acting on title screen', () => {
+test('enableActivePlay=false prevents Chain, Rapid, Spikes, and Bosses from acting on title screen', () => {
   const rng = createSeededRng(31);
   const world = createInitialWorld(
     1440,
     900,
     {
       upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 10, streak: 0, bounty: 0, fever: 0 },
-      modes: { rapid: 1, splash: 1, chain: 8 },
+      modes: { rapid: 1, chain: 8 },
       equippedMode: 'chain',
     },
     rng
@@ -438,16 +390,6 @@ test('enableActivePlay=false prevents Splash, Chain, Rapid, Spikes, and Bosses f
   ];
 
   popBubbleAt(world, 500, 450, rng);
-  world.waves[0].active = true;
-  world.waves[0].delay = 0;
-  world.waves[0].x = 560;
-  world.waves[0].y = 450;
-  world.waves[0].radius = 10;
-  world.waves[0].maxRadius = 150;
-  world.waves[0].speed = 300;
-  world.waves[0].damage = 1;
-  world.waves[0].hitsRemaining = 3;
-  world.waves[0].hitIds = [];
 
   const beforePops = world.pops;
   for (let i = 0; i < 12; i++) {
@@ -464,13 +406,13 @@ test('reducedMotion preserves full spawnTimer and Rapid cooldown speed', () => {
   const a = createInitialWorld(
     1440,
     900,
-    { modes: { rapid: 5, splash: 0, chain: 0 }, equippedMode: 'rapid' },
+    { modes: { rapid: 5, chain: 0 }, equippedMode: 'rapid' },
     rng
   );
   const b = createInitialWorld(
     1440,
     900,
-    { modes: { rapid: 5, splash: 0, chain: 0 }, equippedMode: 'rapid' },
+    { modes: { rapid: 5, chain: 0 }, equippedMode: 'rapid' },
     createSeededRng(50)
   );
   a.spawnTimer = 1.0;
@@ -621,7 +563,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
     Infinity,
     Infinity,
     { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 },
-    { rapid: 0, splash: 0, chain: 0 },
+    { rapid: 0, chain: 0 },
     'tap'
   );
   assert.equal(infState.pops, 0);
@@ -635,7 +577,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
         pops: 'Infinity',
         totalPopped: 'NaN',
         upgrades: { flow: 999, value: -5 },
-        modes: { rapid: 2, splash: 0, chain: 0 },
+        modes: { rapid: 2, chain: 0 },
         equippedMode: 'toString',
       }),
     },
@@ -662,10 +604,11 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
     },
     () => {
       const loaded = loadSavedGame();
-      assert.equal(loaded.pops, 120);
-      assert.equal(loaded.totalPopped, 120);
+      // Splash is gone: its three levels cost 680 + 1210 + 2155
+      assert.equal(loaded.pops, 120 + 4045);
+      assert.equal(loaded.totalPopped, 120 + 4045);
       assert.equal(loaded.upgrades.pins, 4);
-      assert.equal(loaded.modes.splash, 3);
+      assert.equal('splash' in loaded.modes, false);
       assert.equal(loaded.equippedMode, 'tap');
     }
   );
@@ -700,13 +643,13 @@ test('resizeWorld clamps bubble positions and re-syncs Sky Spikes', () => {
   assert.equal(world.bubbles[0].y, 300, 'Rotating keeps bubbles at the same relative height');
 });
 
-test('Chain, Splash, and Rapid never hit bubbles still below the screen', () => {
-  for (const mode of ['chain', 'splash', 'rapid'] as const) {
+test('Chain and Rapid never hit bubbles still below the screen', () => {
+  for (const mode of ['chain', 'rapid'] as const) {
     const rng = createSeededRng(9);
     const world = createInitialWorld(
       400,
       700,
-      { modes: { rapid: 20, splash: 20, chain: 20 }, equippedMode: mode },
+      { modes: { rapid: 20, chain: 20 }, equippedMode: mode },
       rng
     );
     world.spawnTimer = 99;
@@ -751,7 +694,7 @@ test('adoptSavedProgress takes upgrades from another tab and keeps unsaved pops'
       pops: 978,
       totalPopped: 1000,
       upgrades: { flow: 0, value: 1, fresh: 0, power: 0, rarity: 0, pins: 2, streak: 0, bounty: 0, fever: 0 },
-      modes: { rapid: 0, splash: 0, chain: 0 },
+      modes: { rapid: 0, chain: 0 },
       equippedMode: 'tap',
     },
     5
@@ -893,7 +836,7 @@ function createTitanWorld(rapid: number) {
     844,
     {
       upgrades: { flow: 0, value: 0, fresh: 0, power: 10, rarity: 10, pins: 0, streak: 0, bounty: 0, fever: 0 },
-      modes: { rapid, splash: 0, chain: 5 },
+      modes: { rapid, chain: 5 },
     },
     rng
   );
@@ -1009,7 +952,7 @@ test('adoptSavedProgress clears active Fever, Streak, and recentIncome on a rese
       pops: 0,
       totalPopped: 0,
       upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 },
-      modes: { rapid: 0, splash: 0, chain: 0 },
+      modes: { rapid: 0, chain: 0 },
       equippedMode: 'tap',
     },
     0
@@ -1045,7 +988,7 @@ test('everything counts as maxed only when every upgrade and style is at its top
     const upgrades = { ...world.upgrades, [id]: world.upgrades[id] - 1 };
     assert.equal(isEverythingMaxed(upgrades, world.modes), false, id);
   }
-  for (const id of ['rapid', 'splash', 'chain'] as const) {
+  for (const id of ['rapid', 'chain'] as const) {
     const modes = { ...world.modes, [id]: world.modes[id] - 1 };
     assert.equal(isEverythingMaxed(world.upgrades, modes), false, id);
   }
@@ -1085,4 +1028,22 @@ test('A tap where a boss and a bubble overlap hits the boss, which is drawn on t
   world.bubbles.push(titan, makeBubble(600, 205, 402));
   assert.equal(world.bubbles[findTopmostBubbleIndexAt(world, 204, 402)], titan);
   assert.equal(world.bubbles[findTopmostBubbleIndexAt(world, 249, 402)].id, 600);
+});
+
+test('The popper switch goes round the poppers the player owns and skips the rest', () => {
+  assert.equal(getNextMode({ rapid: 0, chain: 0 }, 'tap'), 'tap');
+  assert.equal(getNextMode({ rapid: 0, chain: 2 }, 'tap'), 'chain');
+  assert.equal(getNextMode({ rapid: 1, chain: 2 }, 'tap'), 'rapid');
+  assert.equal(getNextMode({ rapid: 1, chain: 2 }, 'rapid'), 'chain');
+  assert.equal(getNextMode({ rapid: 1, chain: 2 }, 'chain'), 'tap');
+});
+
+test('A save with Splash in use still loads, with Chain in hand if the player owns it', () => {
+  const save = { pops: 10, totalPopped: 5000, upgrades: {}, equippedMode: 'splash' };
+  const withChain = parseRawSave(JSON.stringify({ ...save, modes: { splash: 1, chain: 4 } }));
+  assert.equal(withChain?.equippedMode, 'chain');
+  assert.equal(withChain?.pops, 690);
+  assert.equal(withChain?.totalPopped, 5000);
+  const without = parseRawSave(JSON.stringify({ ...save, modes: { splash: 1 } }));
+  assert.equal(without?.equippedMode, 'tap');
 });

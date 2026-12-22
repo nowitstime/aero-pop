@@ -10,7 +10,6 @@
  * stepWorld / popBubbleAt really pay out, so missed taps, escapes and supply limits count.
  */
 import {
-  getSplashRadius,
   getUpgradeConfig,
   getUpgradeCost,
   isUpgradeMaxed,
@@ -36,7 +35,7 @@ import type {
 } from '../src/game/types';
 
 export const DT = 1 / 60;
-export const MODE_IDS: UnlockableModeId[] = ['rapid', 'splash', 'chain'];
+export const MODE_IDS: UnlockableModeId[] = ['rapid', 'chain'];
 export const ALL_IDS: AnyUpgradeId[] = [...PASSIVE_UPGRADE_ORDER, ...MODE_IDS];
 export const TOTAL_LEVELS = ALL_IDS.reduce((sum, id) => sum + getUpgradeConfig(id).maxLevel, 0);
 
@@ -154,12 +153,6 @@ export class Hands {
 
     let value = b.baseValue;
     if (world.upgrades.fresh > 0) value *= 0.5 + b.y / world.height;
-    if (world.equippedMode === 'splash') {
-      const reach = getSplashRadius(world.modes.splash);
-      for (const other of world.bubbles) {
-        if (other !== b && Math.hypot(other.x - b.x, other.y - b.y) < reach) value += other.baseValue;
-      }
-    }
     return value / seconds;
   }
 
@@ -338,23 +331,22 @@ export function playThrough(
 /** A save at a given stage: what a cheapest-first player owns once they have spent `budget`. */
 export function saveAtBudget(budget: number, mode: EquipModeId): SavedGameData {
   const upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0, streak: 0, bounty: 0, fever: 0 };
-  const modes = { rapid: 0, splash: 0, chain: 0 };
+  const modes = { rapid: 0, chain: 0 };
   const save: SavedGameData = { pops: 0, totalPopped: budget, upgrades, modes, equippedMode: mode };
   let left = budget;
   for (;;) {
     let best: { cost: number; id: AnyUpgradeId } | undefined;
     // Style upgrades are priced once here and shared, so styles are compared at equal levels.
-    for (const id of [...PASSIVE_UPGRADE_ORDER, 'splash' as const]) {
-      const lv = id === 'splash' ? modes.splash : upgrades[id];
+    for (const id of [...PASSIVE_UPGRADE_ORDER, 'chain' as const]) {
+      const lv = id === 'chain' ? modes.chain : upgrades[id];
       if (isUpgradeMaxed(id, lv)) continue;
       const cost = getUpgradeCost(id, lv);
       if (!best || cost < best.cost) best = { cost, id };
     }
     if (!best || best.cost > left) break;
     left -= best.cost;
-    if (best.id === 'splash') {
+    if (best.id === 'chain') {
       modes.rapid += 1;
-      modes.splash += 1;
       modes.chain += 1;
     } else {
       upgrades[best.id as keyof typeof upgrades] += 1;
@@ -395,7 +387,7 @@ const STAGE_BUDGETS = [500, 5_000, 50_000, 1_000_000, 20_000_000, 500_000_000];
 
 function reportRuns(style: ShopStyle, seeds: number): void {
   const tags = [
-    'first buy', 'fresh', 'pins', 'crystals', 'rapid', 'bosses', 'splash', 'chain', '25%', '50%', '75%', '90%',
+    'first buy', 'fresh', 'pins', 'crystals', 'rapid', 'bosses', 'chain', '25%', '50%', '75%', '90%',
   ];
   for (const screen of Object.keys(SCREENS) as ScreenId[]) {
     for (const player of Object.values(PLAYERS)) {
@@ -444,7 +436,6 @@ function reportTitan(): void {
   const plans: Array<[string, EquipModeId, TitanPlan]> = [
     ['chain, ignoring it', 'chain', 'ignore'],
     ['chain, tapping it', 'chain', 'fight'],
-    ['splash, tapping it', 'splash', 'fight'],
     ['chain, Rapid for it', 'chain', 'swap'],
     ['Rapid throughout', 'rapid', 'fight'],
   ];

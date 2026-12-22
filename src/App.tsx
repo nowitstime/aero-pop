@@ -5,6 +5,7 @@ import { AeroPauseModal } from './components/AeroPauseModal';
 import { AeroTitleOverlay } from './components/AeroTitleOverlay';
 import { FpsCounter } from './components/FpsCounter';
 import { PerfReportDialog, PerfStatus } from './components/PerfPanel';
+import { PopperSwitch } from './components/PopperSwitch';
 import { ThankYouModal } from './components/ThankYouModal';
 import { UpgradeDrawer } from './components/UpgradeDrawer';
 import {
@@ -15,6 +16,7 @@ import {
   createInitialWorld,
   equipMode,
   findTopmostBubbleIndexAt,
+  getNextMode,
   getWorldSnapshot,
   isEverythingMaxed,
   loadMuted,
@@ -407,6 +409,13 @@ export default function App() {
     [flushSave, releaseRapid, syncFromOtherTabs]
   );
 
+  const handleCycleMode = useCallback(() => {
+    const world = worldRef.current;
+    if (!world) return;
+    soundRef.current?.unlock();
+    handleSelectOrUnlockMode(getNextMode(world.modes, world.equippedMode));
+  }, [handleSelectOrUnlockMode]);
+
   const handleUpgradeMode = useCallback(
     (id: UnlockableModeId) => {
       const world = worldRef.current;
@@ -573,7 +582,8 @@ export default function App() {
         if (key === 'u' || key === 'U') {
           e.preventDefault();
           handleToggleDrawer();
-        } else if (key === '1') handleBuyPassive('flow');
+        } else if (key === 's' || key === 'S') handleCycleMode();
+        else if (key === '1') handleBuyPassive('flow');
         else if (key === '2') handleBuyPassive('value');
         else if (key === '3') handleBuyPassive('fresh');
         else if (key === '4') handleBuyPassive('power');
@@ -587,7 +597,6 @@ export default function App() {
           if (eq && eq !== 'tap') handleUpgradeMode(eq);
         } else if (key === 'q' || key === 'Q') handleSelectOrUnlockMode('tap');
         else if (key === 'w' || key === 'W') handleSelectOrUnlockMode('rapid');
-        else if (key === 'e' || key === 'E') handleSelectOrUnlockMode('splash');
         else if (key === 'r' || key === 'R') handleSelectOrUnlockMode('chain');
       }
     };
@@ -644,6 +653,7 @@ export default function App() {
     handleToggleDrawer,
     handleBuyPassive,
     handleSelectOrUnlockMode,
+    handleCycleMode,
     handleUpgradeMode,
     releaseRapid,
     flushSave,
@@ -1046,13 +1056,13 @@ export default function App() {
             onToggleMute={handleToggleMute}
             onTogglePause={handleTogglePause}
           />
+          <PopperSwitch progress={progress} hidden={drawerOpen} onCycle={handleCycleMode} />
           <UpgradeDrawer
             progress={progress}
             worldSize={worldSize}
             open={drawerOpen}
             onToggleOpen={handleToggleDrawer}
             onBuyPassive={handleBuyPassive}
-            onSelectOrUnlockMode={handleSelectOrUnlockMode}
             onUpgradeMode={handleUpgradeMode}
           />
         </>
