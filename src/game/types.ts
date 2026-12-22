@@ -88,17 +88,6 @@ export interface SkySpike {
   flash: number;
 }
 
-/** A tip fired by a spike, homing in on its target bubble */
-export interface FiredTip {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  targetId: number;
-  damage: number;
-  life: number;
-}
-
 export interface SplashWave {
   active: boolean;
   delay: number;
@@ -288,10 +277,6 @@ export interface BubbleWorld {
   equippedMode: EquipModeId;
   rapid: RapidPointerState;
   pins: SkySpike[];
-  /** Progress (0..1) toward firing the next tip, earned by the player's own pops */
-  spikeCharge: number;
-  spikeFireCooldown: number;
-  firedTips: FiredTip[];
   bubbles: Bubble[];
   waves: SplashWave[];
   waveCursor: number;

@@ -1,6 +1,6 @@
 # Aero Pop
 
-A minimalist Frutiger Aero bubble-popping idle game with sunlit skies, glassy floating bubbles, multi-HP Crystal-Core bubbles, Sky Spikes that pop high bubbles and fire their tips as you pop, and unlockable popper styles (Rapid, Splash, and Chain).
+A minimalist Frutiger Aero bubble-popping idle game with sunlit skies, glassy floating bubbles, multi-HP Crystal-Core bubbles, Sky Spikes that pop high bubbles and resharpen as you pop, and unlockable popper styles (Rapid, Splash, and Chain).
 
 ## Development
 

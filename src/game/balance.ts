@@ -239,10 +239,8 @@ export function getSpikeCount(pinsLevel: number): number {
   return SPIKE_COUNT_LEVELS.filter((lv) => pinsLevel >= lv).length;
 }
 
-/** Tips per spike; each pierce spends one. 4 at Lv 1 -> 8 at Lv 20 */
-export function getSpikeTipCount(pinsLevel: number): number {
-  return 4 + Math.floor(clampSpikeLevel(pinsLevel) / 5);
-}
+/** Star points per spike; each pierce uses one up */
+export const SPIKE_TIP_COUNT = 4;
 
 /**
  * Seconds a spike needs to regrow one spent tip: 4s at Lv 1 -> 0.82s at Lv 20.
@@ -252,21 +250,10 @@ export function getSpikeRegrowSeconds(pinsLevel: number): number {
   return 4 * Math.pow(0.92, clampSpikeLevel(pinsLevel) - 1);
 }
 
-/**
- * Fraction of a tip earned by every bubble the player pops: 0.12 at Lv 1 -> 0.4 at Lv 20.
- * It regrows spent tips first, then builds toward firing one.
- */
+/** Fraction of a used-up tip regrown by every bubble the player pops: 0.3 at Lv 1 -> 0.6 at Lv 20 */
 export function getSpikeChargePerPop(pinsLevel: number): number {
-  return 0.12 + (clampSpikeLevel(pinsLevel) - 1) * 0.0148;
+  return 0.3 + (clampSpikeLevel(pinsLevel) - 1) * 0.0158;
 }
-
-/** Shortest gap between fired tips: 0.7s at Lv 1 -> 0.2s at Lv 20 */
-export function getSpikeFireCooldown(pinsLevel: number): number {
-  return 0.7 - (clampSpikeLevel(pinsLevel) - 1) * 0.0263;
-}
-
-/** Fired tips hit harder than a pierce, so active play cracks Crystals and Bosses */
-export const FIRED_TIP_DAMAGE_MULT = 2;
 
 export function getSpikeReach(pinsLevel: number): number {
   return 25 + (clampSpikeLevel(pinsLevel) - 1) * 0.4;
