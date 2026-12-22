@@ -14,6 +14,7 @@ import {
   getChainBranches,
   getCrystalHpRange,
   getCrystalSpawnChance,
+  getFreshCatchMultiplier,
   getPopDamage,
   getRapidBeams,
   getRapidFireRate,
@@ -132,7 +133,7 @@ test('rebalanced economy scales cleanly across calm start, milestone bonuses, an
 
   // Compounding Value multiplier with milestone bumps
   assert.equal(getValueMultiplier(0), 1);
-  assert.ok(getValueMultiplier(30) > 150, 'Lv 30 Value multiplier should be strong (~169x)');
+  assert.ok(getValueMultiplier(30) > 120, 'Lv 30 Value multiplier should be strong (~127x)');
   assert.ok(getPopDamage(25) >= 60, 'Lv 25 Pop Power should crush endgame crystals');
 
   // Compact number formatting
@@ -152,7 +153,7 @@ test('Crystals are gated behind Prism Rarity Lv 3+ and HP stays above Pop Power'
   const earlyWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, power: 0, rarity: 2, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 2, pins: 0 } },
     rng
   );
   for (let i = 0; i < 120; i++) {
@@ -172,7 +173,7 @@ test('Crystals are gated behind Prism Rarity Lv 3+ and HP stays above Pop Power'
   const crystalWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, power: 0, rarity: 5, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 0 } },
     rng
   );
   crystalWorld.bubbles = [makeBubble(1, 500, 400, { kind: 'crystal', hp: 3, baseValue: 10 })];
@@ -203,7 +204,7 @@ test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay
   const lockedWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, power: 2, rarity: 4, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 4, pins: 0 } },
     rng
   );
   lockedWorld.bossTimer = 0.01;
@@ -213,7 +214,7 @@ test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay
   const bossWorld = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, power: 2, rarity: 5, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 2, rarity: 5, pins: 0 } },
     rng
   );
   bossWorld.bubbles = [];
@@ -240,6 +241,41 @@ test('Sovereign Boss bubbles unlock at Rarity Lv 5+, are compact, tough, and pay
   assert.equal(shatter.wasBoss, true);
   assert.equal(shatter.popped, true);
   assert.ok(shatter.soundEvents.some((e) => e.type === 'bossShatter'));
+  assert.ok(bossWorld.hitStopTimer > 0, 'Boss shatter should trigger micro hit-stop');
+  assert.ok(bossWorld.shakeIntensity > 0, 'Boss shatter should trigger subtle screen shake');
+});
+
+test('Fresh Catch rewards low manual pops, ignores passive Sky Stars, and empty clicks spawn tap ripples', () => {
+  assert.equal(getFreshCatchMultiplier(800, 900, 0, true), 1);
+  assert.equal(getFreshCatchMultiplier(800, 900, 10, false), 1);
+  const lowMult = getFreshCatchMultiplier(820, 900, 10, true);
+  const highMult = getFreshCatchMultiplier(200, 900, 10, true);
+  assert.ok(lowMult > 2.2, `Low manual pop should earn big bonus (got ${lowMult})`);
+  assert.equal(highMult, 1, 'High sky pop should remain baseline 1x');
+
+  const rng = createSeededRng(17);
+  const world = createInitialWorld(
+    1440,
+    900,
+    { upgrades: { flow: 0, value: 0, fresh: 10, power: 0, rarity: 0, pins: 0 } },
+    rng
+  );
+  world.bubbles = [
+    makeBubble(1, 300, 820, { baseValue: 10 }),
+    makeBubble(2, 600, 200, { baseValue: 10 }),
+  ];
+
+  const lowPop = popBubbleAt(world, 300, 820, rng);
+  const highPop = popBubbleAt(world, 600, 200, rng);
+  assert.ok(lowPop.valueEarned > highPop.valueEarned * 2);
+
+  // Empty-sky click spawns a subtle tap ripple
+  world.rings.forEach((r) => {
+    r.active = false;
+  });
+  const miss = popBubbleAt(world, 1000, 500, rng);
+  assert.equal(miss.hit, false);
+  assert.ok(world.rings.some((r) => r.active), 'empty-sky tap should spawn a subtle water ripple');
 });
 
 test('reworked Rapid sweeps bubbles inside its aura, enforces click cooldown, and fires multi-beams', () => {
@@ -361,7 +397,7 @@ test('enableActivePlay=false prevents Splash, Chain, Rapid, Stars, and Bosses fr
     1440,
     900,
     {
-      upgrades: { flow: 0, value: 0, power: 0, rarity: 5, pins: 10 },
+      upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 5, pins: 10 },
       modes: { rapid: 1, splash: 1, chain: 8 },
       equippedMode: 'chain',
     },
@@ -479,7 +515,7 @@ test('Floating 4-point Sky Stars clear HUD, pierce rising bubbles, and never tra
   const world = createInitialWorld(
     1440,
     900,
-    { pops: 0, totalPopped: 0, upgrades: { flow: 0, value: 0, power: 0, rarity: 0, pins: 16 } },
+    { pops: 0, totalPopped: 0, upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 16 } },
     rng
   );
   world.spawnTimer = 99;
@@ -518,7 +554,7 @@ test('higher-value spectrum bubbles remain smaller', () => {
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, power: 0, rarity: 10, pins: 0 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 10, pins: 0 } },
     rng
   );
   let commonSum = 0;
@@ -544,7 +580,7 @@ test('computeProgressState and loadSavedGame sanitize Infinity, NaN, prototype k
   const infState = computeProgressState(
     Infinity,
     Infinity,
-    { flow: 0, value: 0, power: 0, rarity: 0, pins: 0 },
+    { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0 },
     { rapid: 0, splash: 0, chain: 0 },
     'tap'
   );
@@ -607,7 +643,7 @@ test('resizeWorld clamps bubble positions and re-syncs Sky Stars', () => {
   const world = createInitialWorld(
     1440,
     900,
-    { upgrades: { flow: 0, value: 0, power: 0, rarity: 0, pins: 6 } },
+    { upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 6 } },
     rng
   );
   world.bubbles = [makeBubble(1, 1400, 400, { radius: 30 })];

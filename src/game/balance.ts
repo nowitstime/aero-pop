@@ -16,35 +16,42 @@ export const PASSIVE_UPGRADE_CONFIGS: Record<PassiveUpgradeId, UpgradeConfig> = 
     id: 'flow',
     name: 'Bubble Flow',
     baseCost: 12,
-    growth: 1.62,
+    growth: 1.64,
     maxLevel: 30,
   },
   value: {
     id: 'value',
     name: 'Pop Value',
     baseCost: 22,
-    growth: 1.68,
+    growth: 1.73,
     maxLevel: 30,
+  },
+  fresh: {
+    id: 'fresh',
+    name: 'Fresh Catch',
+    baseCost: 32,
+    growth: 1.7,
+    maxLevel: 20,
   },
   power: {
     id: 'power',
     name: 'Pop Power',
-    baseCost: 40,
-    growth: 1.66,
+    baseCost: 42,
+    growth: 1.68,
     maxLevel: 25,
   },
   rarity: {
     id: 'rarity',
     name: 'Prism Rarity',
-    baseCost: 45,
-    growth: 1.68,
+    baseCost: 48,
+    growth: 1.72,
     maxLevel: 25,
   },
   pins: {
     id: 'pins',
     name: 'Sky Stars',
     baseCost: 75,
-    growth: 1.66,
+    growth: 1.68,
     maxLevel: 20,
   },
 };
@@ -53,22 +60,22 @@ export const MODE_CONFIGS: Record<UnlockableModeId, UpgradeConfig> = {
   rapid: {
     id: 'rapid',
     name: 'Rapid',
-    baseCost: 180,
-    growth: 1.72,
+    baseCost: 190,
+    growth: 1.76,
     maxLevel: 20,
   },
   splash: {
     id: 'splash',
     name: 'Splash',
-    baseCost: 650,
-    growth: 1.74,
+    baseCost: 680,
+    growth: 1.78,
     maxLevel: 20,
   },
   chain: {
     id: 'chain',
     name: 'Chain',
-    baseCost: 2200,
-    growth: 1.76,
+    baseCost: 2400,
+    growth: 1.8,
     maxLevel: 20,
   },
 };
@@ -76,6 +83,7 @@ export const MODE_CONFIGS: Record<UnlockableModeId, UpgradeConfig> = {
 export const PASSIVE_UPGRADE_ORDER: PassiveUpgradeId[] = [
   'flow',
   'value',
+  'fresh',
   'power',
   'rarity',
   'pins',
@@ -104,7 +112,14 @@ export function formatCompactNumber(value: number): string {
 }
 
 export function getUpgradeConfig(id: AnyUpgradeId): UpgradeConfig {
-  if (id === 'flow' || id === 'value' || id === 'power' || id === 'rarity' || id === 'pins') {
+  if (
+    id === 'flow' ||
+    id === 'value' ||
+    id === 'fresh' ||
+    id === 'power' ||
+    id === 'rarity' ||
+    id === 'pins'
+  ) {
     return PASSIVE_UPGRADE_CONFIGS[id];
   }
   return MODE_CONFIGS[id];
@@ -122,14 +137,38 @@ export function isUpgradeMaxed(id: AnyUpgradeId, currentLevel: number): boolean 
 
 /**
  * Simulation-tuned compounding Value multiplier:
- * 1.17^lv with a crisp ×1.15 milestone bump every 10 levels (~169x at Lv 30).
+ * 1.16^lv with a crisp ×1.14 milestone bump every 10 levels (~127x at Lv 30).
  */
 export function getValueMultiplier(valueLevel: number): number {
   const lv = Math.max(0, Math.floor(valueLevel));
   if (lv === 0) return 1;
-  const milestone = Math.pow(1.15, Math.floor(lv / 10));
-  const raw = Math.pow(1.17, lv) * milestone;
+  const milestone = Math.pow(1.14, Math.floor(lv / 10));
+  const raw = Math.pow(1.16, lv) * milestone;
   return raw < 10 ? Number(raw.toFixed(2)) : raw < 100 ? Number(raw.toFixed(1)) : Math.round(raw);
+}
+
+/**
+ * Fresh Catch bonus payout added at the very bottom near the hills (manual pops only):
+ * 0 at Lv 0, +25% (1.25×) at Lv 1, scaling up to +249% (3.49×) at Lv 20.
+ */
+export function getFreshCatchMaxBonus(freshLevel: number): number {
+  const lv = Math.max(0, Math.min(PASSIVE_UPGRADE_CONFIGS.fresh.maxLevel, Math.floor(freshLevel)));
+  if (lv === 0) return 0;
+  return Number((0.25 + (lv - 1) * 0.118).toFixed(2));
+}
+
+export function getFreshCatchMultiplier(
+  bubbleY: number,
+  worldHeight: number,
+  freshLevel: number,
+  isManual: boolean
+): number {
+  if (!isManual || freshLevel <= 0) return 1;
+  const h = Math.max(1, worldHeight);
+  const topBand = h * 0.28;
+  const bottomBand = h * 0.92;
+  const depthRatio = Math.max(0, Math.min(1, (bubbleY - topBand) / Math.max(1, bottomBand - topBand)));
+  return 1 + getFreshCatchMaxBonus(freshLevel) * depthRatio;
 }
 
 /** Pop damage per hit: 1 at Lv 0, scales smoothly to 69 at Lv 25 for shattering endgame crystals & bosses */
@@ -272,9 +311,9 @@ export function getLevelTarget(level: number): number {
   return Math.round(62 * Math.pow(1.52, safeLevel - 2));
 }
 
-export function getBubblePayout(bubble: Bubble, valueLevel: number): number {
+export function getBubblePayout(bubble: Bubble, valueLevel: number, freshMult = 1): number {
   const mult = getValueMultiplier(valueLevel);
-  return Math.max(1, Math.round(bubble.baseValue * mult));
+  return Math.max(1, Math.round(bubble.baseValue * mult * Math.max(1, freshMult)));
 }
 
 export function computeLevelFromTotal(totalPopped: number): {

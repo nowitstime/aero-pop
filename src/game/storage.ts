@@ -44,6 +44,7 @@ function parseSavedPayload(parsed: {
     upgrades: {
       flow: sanitizeNonNegInt(parsed.upgrades?.flow, PASSIVE_UPGRADE_CONFIGS.flow.maxLevel),
       value: sanitizeNonNegInt(parsed.upgrades?.value, PASSIVE_UPGRADE_CONFIGS.value.maxLevel),
+      fresh: sanitizeNonNegInt(parsed.upgrades?.fresh, PASSIVE_UPGRADE_CONFIGS.fresh.maxLevel),
       power: sanitizeNonNegInt(parsed.upgrades?.power, PASSIVE_UPGRADE_CONFIGS.power.maxLevel),
       rarity: sanitizeNonNegInt(parsed.upgrades?.rarity, PASSIVE_UPGRADE_CONFIGS.rarity.maxLevel),
       pins: sanitizeNonNegInt(parsed.upgrades?.pins, PASSIVE_UPGRADE_CONFIGS.pins.maxLevel),
@@ -57,7 +58,7 @@ export function loadSavedGame(): SavedGameData {
   const fallback: SavedGameData = {
     pops: 0,
     totalPopped: 0,
-    upgrades: { flow: 0, value: 0, power: 0, rarity: 0, pins: 0 },
+    upgrades: { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0 },
     modes: { rapid: 0, splash: 0, chain: 0 },
     equippedMode: 'tap',
   };

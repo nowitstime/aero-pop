@@ -25,12 +25,16 @@ const CHANNEL_COOLDOWNS_MS: Record<ThrottleChannel, number> = {
   tierComplete: 180,
 };
 
+const PENTATONIC_RATIOS = [1, 1.122, 1.26, 1.498, 1.682, 2.0, 2.245, 2.52];
+
 export class AeroSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private muted = false;
   private lastPlayed: Partial<Record<ThrottleChannel, number>> = {};
+  private manualComboStep = 0;
+  private lastManualPopMs = -Infinity;
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
@@ -151,7 +155,19 @@ export class AeroSoundEngine {
     const clampedR = Math.max(18, Math.min(70, radius));
     const sizeNorm = (clampedR - 18) / 52;
     const jitter = 0.94 + Math.random() * 0.12;
+    let comboMult = 1;
+    if (!passive) {
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (nowMs - this.lastManualPopMs <= 700) {
+        this.manualComboStep = Math.min(PENTATONIC_RATIOS.length - 1, this.manualComboStep + 1);
+      } else {
+        this.manualComboStep = 0;
+      }
+      this.lastManualPopMs = nowMs;
+      comboMult = PENTATONIC_RATIOS[this.manualComboStep];
+    }
     const baseFreq = (700 - sizeNorm * 280) * jitter * (1 + rarity * 0.22);
+    const glassFreq = baseFreq * (passive ? 2.45 : 1.75 * comboMult);
     const volScale = passive ? 0.42 : 1;
 
     const popOsc = ctx.createOscillator();
@@ -172,8 +188,8 @@ export class AeroSoundEngine {
     const glassOsc = ctx.createOscillator();
     const glassGain = ctx.createGain();
     glassOsc.type = 'triangle';
-    glassOsc.frequency.setValueAtTime(baseFreq * 2.45, now + 0.004);
-    glassOsc.frequency.exponentialRampToValueAtTime(baseFreq * 2.9, now + 0.08);
+    glassOsc.frequency.setValueAtTime(glassFreq, now + 0.004);
+    glassOsc.frequency.exponentialRampToValueAtTime(glassFreq * 1.18, now + 0.08);
 
     glassGain.gain.setValueAtTime(0.0001, now + 0.004);
     glassGain.gain.linearRampToValueAtTime((0.045 + rarity * 0.05) * volScale, now + 0.012);

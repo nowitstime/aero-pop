@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/bubbleEngine.test.ts src/pwa/pwaManager.test.ts",
+    "test": "tsx --test src/game/bubbleEngine.test.ts src/pwa/pwaManager.test.ts src/pwa/backNav.test.ts",
     "sim": "tsx scripts/simulateBalance.ts"
   },
   "dependencies": {

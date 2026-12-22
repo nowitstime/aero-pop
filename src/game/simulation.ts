@@ -11,6 +11,7 @@ import {
   getChainTargets,
   getCrystalHpRange,
   getCrystalSpawnChance,
+  getFreshCatchMultiplier,
   getPopDamage,
   getRapidBeams,
   getRapidFireRate,
@@ -50,6 +51,7 @@ import {
   spawnPopEffects,
   spawnRapidBeam,
   spawnSplashWave,
+  spawnTapRipple,
 } from './effects';
 import { sanitizeNonNegInt } from './storage';
 import type {
@@ -309,6 +311,7 @@ export function createInitialWorld(
   const upgrades: UpgradeLevels = {
     flow: sanitizeNonNegInt(saved?.upgrades?.flow, PASSIVE_UPGRADE_CONFIGS.flow.maxLevel),
     value: sanitizeNonNegInt(saved?.upgrades?.value, PASSIVE_UPGRADE_CONFIGS.value.maxLevel),
+    fresh: sanitizeNonNegInt(saved?.upgrades?.fresh, PASSIVE_UPGRADE_CONFIGS.fresh.maxLevel),
     power: sanitizeNonNegInt(saved?.upgrades?.power, PASSIVE_UPGRADE_CONFIGS.power.maxLevel),
     rarity: sanitizeNonNegInt(saved?.upgrades?.rarity, PASSIVE_UPGRADE_CONFIGS.rarity.maxLevel),
     pins: sanitizeNonNegInt(saved?.upgrades?.pins, PASSIVE_UPGRADE_CONFIGS.pins.maxLevel),
@@ -339,6 +342,8 @@ export function createInitialWorld(
     time: 0,
     spawnTimer: 0.4,
     bossTimer: 26,
+    hitStopTimer: 0,
+    shakeIntensity: 0,
     pops,
     totalPopped,
     cachedLevel: computeLevelFromTotal(totalPopped).level,
@@ -386,12 +391,29 @@ export function resizeWorld(world: BubbleWorld, width: number, height: number): 
   syncCeilingPins(world);
 }
 
+function applyPopBreeze(world: BubbleWorld, x: number, y: number, strength: number): void {
+  const reach = 115;
+  const reachSq = reach * reach;
+  for (let i = 0; i < world.bubbles.length; i++) {
+    const other = world.bubbles[i];
+    const dx = other.x - x;
+    const dy = other.y - y;
+    const dSq = dx * dx + dy * dy;
+    if (dSq > 1 && dSq < reachSq) {
+      const dist = Math.sqrt(dSq);
+      const push = (1 - dist / reach) * strength;
+      other.vx += (dx / dist) * push;
+    }
+  }
+}
+
 function damageBubbleAtIndex(
   world: BubbleWorld,
   index: number,
   damage: number,
   rng: Rng,
-  shockwaveRadius?: number
+  shockwaveRadius?: number,
+  isManual = true
 ): {
   bubble: Bubble;
   popped: boolean;
@@ -415,9 +437,22 @@ function damageBubbleAtIndex(
   }
 
   world.bubbles.splice(index, 1);
-  const payout = getBubblePayout(bubble, world.upgrades.value);
+  const freshMult = getFreshCatchMultiplier(bubble.y, world.height, world.upgrades.fresh, isManual);
+  const payout = getBubblePayout(bubble, world.upgrades.value, freshMult);
   world.pops += payout;
   world.totalPopped += payout;
+
+  // Minimalist air-breeze ripple pushing neighboring bubbles gently sideways
+  applyPopBreeze(world, bubble.x, bubble.y, wasBoss ? 56 : wasCrystal ? 36 : 24);
+
+  if (wasBoss) {
+    world.shakeIntensity = Math.max(world.shakeIntensity, 4.5);
+    world.hitStopTimer = Math.max(world.hitStopTimer, 0.032);
+  } else if (wasCrystal) {
+    world.shakeIntensity = Math.max(world.shakeIntensity, 1.8);
+    world.hitStopTimer = Math.max(world.hitStopTimer, 0.014);
+  }
+
   spawnPopEffects(
     world,
     bubble.x,
@@ -429,7 +464,8 @@ function damageBubbleAtIndex(
     wasCrystal,
     rng,
     shockwaveRadius,
-    wasBoss
+    wasBoss,
+    freshMult
   );
   return { bubble, popped: true, payout, wasCrystal, wasBoss, damageRatio: 1 };
 }
@@ -573,7 +609,7 @@ function fireRapidVolley(
     spawnRapidBeam(world, x, y, tx, ty, tHue);
     fired = true;
 
-    const dmgRes = damageBubbleAtIndex(world, targetIdx, damage, rng);
+    const dmgRes = damageBubbleAtIndex(world, targetIdx, damage, rng, undefined, true);
     if (!firstBubble) {
       firstBubble = dmgRes.bubble;
       firstWasCrystal = dmgRes.wasCrystal;
@@ -665,7 +701,20 @@ export function stepWorld(
     };
   }
 
-  world.time += dt;
+  if (reducedMotion) {
+    world.shakeIntensity = 0;
+    world.hitStopTimer = 0;
+  } else if (world.shakeIntensity > 0) {
+    world.shakeIntensity = Math.max(0, world.shakeIntensity - dt * 18);
+  }
+
+  let simDt = dt;
+  if (!reducedMotion && world.hitStopTimer > 0) {
+    world.hitStopTimer = Math.max(0, world.hitStopTimer - dt);
+    simDt = dt * 0.12;
+  }
+
+  world.time += simDt;
 
   // Update floating 4-point Sky Stars
   const swayScale = reducedMotion ? 0.25 : 1;
@@ -738,7 +787,7 @@ export function stepWorld(
         if (dist <= wave.radius + b.radius * 0.45) {
           wave.hitIds.push(b.id);
           wave.hitsRemaining -= 1;
-          const dmgRes = damageBubbleAtIndex(world, bIdx, wave.damage, rng);
+          const dmgRes = damageBubbleAtIndex(world, bIdx, wave.damage, rng, undefined, true);
           const out = recordPopOutcome(dmgRes, soundEvents, true);
           poppedCount += out.popped;
           crackedCount += out.cracked;
@@ -790,7 +839,7 @@ export function stepWorld(
       chainHopped = true;
       soundEvents.push({ type: 'mode', mode: 'chain' });
 
-      const dmgRes = damageBubbleAtIndex(world, bestIdx, hop.damage, rng);
+      const dmgRes = damageBubbleAtIndex(world, bestIdx, hop.damage, rng, undefined, true);
       const out = recordPopOutcome(dmgRes, soundEvents, false);
       poppedCount += out.popped;
       crackedCount += out.cracked;
@@ -818,25 +867,25 @@ export function stepWorld(
   for (let i = world.bubbles.length - 1; i >= 0; i--) {
     const b = world.bubbles[i];
     if (b.kind === 'boss') hasActiveBoss = true;
-    b.age += dt;
+    b.age += simDt;
 
     // Bubbles ALWAYS rise continuously upward (never reversed downward by stars!)
-    b.y -= b.vy * driftScale * dt;
+    b.y -= b.vy * driftScale * simDt;
 
     if (b.vx !== 0) {
-      b.baseX = clampX(b.baseX + b.vx * dt, b.radius, world.width);
-      b.vx *= Math.max(0, 1 - 3.6 * dt);
+      b.baseX = clampX(b.baseX + b.vx * simDt, b.radius, world.width);
+      b.vx *= Math.max(0, 1 - 3.6 * simDt);
       if (Math.abs(b.vx) < 1.5) b.vx = 0;
     }
 
-    b.scaleIn = Math.min(1, b.scaleIn + dt * 2.4);
-    if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt * 6.5);
+    b.scaleIn = Math.min(1, b.scaleIn + simDt * 2.4);
+    if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - simDt * 6.5);
     if (reducedMotion) {
       b.hitSquash = 0;
     } else if (b.hitSquash > 0) {
-      b.hitSquash = Math.max(0, b.hitSquash - dt * 5.8);
+      b.hitSquash = Math.max(0, b.hitSquash - simDt * 5.8);
     }
-    if (b.pinImmuneTimer > 0) b.pinImmuneTimer = Math.max(0, b.pinImmuneTimer - dt);
+    if (b.pinImmuneTimer > 0) b.pinImmuneTimer = Math.max(0, b.pinImmuneTimer - simDt);
 
     const targetX =
       b.baseX + Math.sin(world.time * b.swaySpeed + b.swayPhase) * b.swayAmp * swayScale;
@@ -852,7 +901,7 @@ export function stepWorld(
         star.flash = 1;
         star.spinBoost = 3.2;
 
-        const dmgRes = damageBubbleAtIndex(world, i, starDamage, rng);
+        const dmgRes = damageBubbleAtIndex(world, i, starDamage, rng, undefined, false);
         const out = recordPopOutcome(dmgRes, soundEvents, true);
         poppedCount += out.popped;
         crackedCount += out.cracked;
@@ -1037,6 +1086,7 @@ export function popBubbleAt(
     }
 
     if (hitIndex === -1) {
+      spawnTapRipple(world, x, y);
       return {
         hit: false,
         popped: false,
@@ -1078,6 +1128,7 @@ export function popBubbleAt(
 
   const hitIndex = findTopmostBubbleIndexAt(world, x, y);
   if (hitIndex === -1) {
+    spawnTapRipple(world, x, y);
     return {
       hit: false,
       popped: false,
@@ -1105,7 +1156,7 @@ export function popBubbleAt(
   const bRarity = targetBubble.rarity;
   const bHue = getBubbleLiveHue(targetBubble, world.time);
 
-  const dmgRes = damageBubbleAtIndex(world, hitIndex, damage, rng, shockwaveRadius);
+  const dmgRes = damageBubbleAtIndex(world, hitIndex, damage, rng, shockwaveRadius, true);
 
   if (mode === 'splash' && world.modes.splash > 0) {
     const radius = getSplashRadius(world.modes.splash);
@@ -1240,11 +1291,13 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   world.totalPopped = 0;
   world.cachedLevel = 1;
   world.cachedTotalPopped = 0;
-  world.upgrades = { flow: 0, value: 0, power: 0, rarity: 0, pins: 0 };
+  world.upgrades = { flow: 0, value: 0, fresh: 0, power: 0, rarity: 0, pins: 0 };
   world.modes = { rapid: 0, splash: 0, chain: 0 };
   world.equippedMode = 'tap';
   world.spawnTimer = 0.4;
   world.bossTimer = 26;
+  world.hitStopTimer = 0;
+  world.shakeIntensity = 0;
   world.rapid.held = false;
   world.rapid.cooldown = 0;
   world.rapid.fireFlash = 0;

@@ -421,8 +421,8 @@ function drawHpBadge(ctx: CanvasRenderingContext2D, text: string, y: number, r: 
 }
 
 /**
- * Cut liquid-crystal glass orb: translucent internal octagonal bevel facets,
- * refractive caustic light beams, pulsing core, fine white fracture rays, and curved HP indicator.
+ * Frosted glass shielded crystal orb: soft milky translucent sea-glass shell that
+ * visibly thins and fractures open with sharp white ice cracks as hits land.
  */
 function drawCrystalCoreOverlay(
   ctx: CanvasRenderingContext2D,
@@ -434,110 +434,117 @@ function drawCrystalCoreOverlay(
 ): void {
   const damageTaken = bubble.maxHp - bubble.hp;
   const damageRatio = damageTaken / Math.max(1, bubble.maxHp);
-  const drift = reducedMotion ? 0.2 : time * 0.35 + bubble.crackSeed;
+  const frostStrength = Math.max(0.28, 1 - damageRatio * 0.62);
 
-  // Clip internal cut-glass planes cleanly to sphere interior
+  // Clipped frosted glass finish
   ctx.save();
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
   ctx.clip();
 
-  // Diagonal refractive caustic glass planes
+  // Milky frosted radial veil (thicker around perimeter, clears gently when cracked)
+  const frostGrad = ctx.createRadialGradient(
+    -r * 0.14,
+    -r * 0.18,
+    r * 0.08,
+    0,
+    0,
+    r * 0.98
+  );
+  frostGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.28 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(0.54, `rgba(232, 248, 255, ${(0.44 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(0.84, `rgba(208, 240, 255, ${(0.62 * frostStrength).toFixed(3)})`);
+  frostGrad.addColorStop(1, `rgba(255, 255, 255, ${(0.76 * frostStrength).toFixed(3)})`);
+  ctx.fillStyle = frostGrad;
+  ctx.fillRect(-r, -r, r * 2, r * 2);
+
+  // Subtle icy-glass frost grain flecks near outer rim (deterministic per bubble)
+  for (let i = 0; i < 14; i++) {
+    const a = bubble.crackSeed * 2.1 + i * 2.39996;
+    const dist = r * (0.48 + ((i * 37) % 100) / 245);
+    const fx = Math.cos(a) * dist;
+    const fy = Math.sin(a) * dist;
+    const fr = Math.max(1.1, r * (0.03 + ((i * 19) % 10) * 0.004));
+    ctx.beginPath();
+    ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.34 * frostStrength).toFixed(3)})`;
+    ctx.fill();
+  }
+
+  // Soft glossy sheen band over frosted glass so it still reads as wet Aero glass
+  const bandPulse = reducedMotion ? 0 : Math.sin(time * 1.4 + bubble.id) * r * 0.06;
   ctx.save();
-  ctx.rotate(drift * 0.12 - 0.45);
-  const bandGrad = ctx.createLinearGradient(-r, -r, r, r);
-  bandGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  bandGrad.addColorStop(0.32, 'rgba(255, 255, 255, 0.2)');
-  bandGrad.addColorStop(0.5, `hsla(${(liveHue + 40) % 360}, 95%, 88%, 0.28)`);
-  bandGrad.addColorStop(0.68, 'rgba(255, 255, 255, 0.12)');
-  bandGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = bandGrad;
-  ctx.fillRect(-r, -r * 0.42, r * 2, r * 0.84);
+  ctx.rotate(-0.62);
+  ctx.beginPath();
+  ctx.ellipse(bandPulse, -r * 0.56, r * 0.62, r * 0.16, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+  ctx.fill();
   ctx.restore();
 
-  // Translucent octagonal cut-glass facet polygon
-  const sides = 8;
-  const outerR = r * 0.84;
-  const innerR = r * 0.5;
-  const phase = bubble.crackSeed + (reducedMotion ? 0 : Math.sin(time * 0.5 + bubble.id) * 0.08);
-  for (let i = 0; i < sides; i++) {
-    const a0 = phase + (i * Math.PI * 2) / sides;
-    const a1 = phase + ((i + 1) * Math.PI * 2) / sides;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
-    ctx.lineTo(Math.cos(a0) * outerR, Math.sin(a0) * outerR);
-    ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
-    ctx.lineTo(Math.cos(a1) * innerR, Math.sin(a1) * innerR);
-    ctx.closePath();
-    ctx.fillStyle =
-      i % 2 === 0
-        ? `hsla(${(liveHue + i * 14) % 360}, 92%, 90%, 0.14)`
-        : 'rgba(255, 255, 255, 0.06)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
-  }
-
-  // Luminous pulsing crystal heart (brightens as cracked)
-  const heartPulse = reducedMotion ? 1 : 0.92 + 0.12 * Math.sin(time * 2.6 + bubble.id);
-  const heartR = r * (0.4 + damageRatio * 0.12) * heartPulse;
-  const heartGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, heartR);
-  heartGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.55 + damageRatio * 0.32).toFixed(2)})`);
-  heartGrad.addColorStop(0.5, `hsla(${liveHue}, 95%, 80%, 0.28)`);
-  heartGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.beginPath();
-  ctx.arc(0, 0, heartR, 0, Math.PI * 2);
-  ctx.fillStyle = heartGrad;
-  ctx.fill();
-
-  // Inner frosted crown table
-  ctx.beginPath();
-  for (let i = 0; i < sides; i++) {
-    const a = phase + (i * Math.PI * 2) / sides;
-    const px = Math.cos(a) * innerR;
-    const py = Math.sin(a) * innerR;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.56)';
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
-
-  // Fine razor-white optical fracture rays when damaged
+  // Sharp translucent ice cracks & clear thaw center when damaged
   if (damageTaken > 0) {
+    const thawR = r * (0.18 + damageRatio * 0.36);
+    const thawGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, thawR);
+    thawGrad.addColorStop(0, `hsla(${liveHue}, 95%, 86%, ${(0.36 * damageRatio).toFixed(3)})`);
+    thawGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.beginPath();
+    ctx.arc(0, 0, thawR, 0, Math.PI * 2);
+    ctx.fillStyle = thawGrad;
+    ctx.fill();
+
     const branchCount = Math.min(8, 2 + Math.ceil(damageRatio * 6));
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (let i = 0; i < branchCount; i++) {
-      const a = bubble.crackSeed + i * 1.43 + (i % 2 === 0 ? 0.22 : -0.15);
-      const midR = r * (0.44 + (i % 3) * 0.08);
-      const endR = r * Math.min(0.95, 0.62 + damageRatio * 0.36);
-      const kink = (i % 2 === 0 ? 1 : -1) * 0.16;
+      const a = bubble.crackSeed + i * 1.46 + (i % 2 === 0 ? 0.24 : -0.18);
+      const midR = r * (0.46 + (i % 3) * 0.08);
+      const endR = r * Math.min(0.95, 0.62 + damageRatio * 0.34);
+      const kink = (i % 2 === 0 ? 1 : -1) * 0.17;
+
+      const x0 = Math.cos(a) * r * 0.14;
+      const y0 = Math.sin(a) * r * 0.14;
+      const x1 = Math.cos(a + kink) * midR;
+      const y1 = Math.sin(a + kink) * midR;
+      const x2 = Math.cos(a - kink * 0.42) * endR;
+      const y2 = Math.sin(a - kink * 0.42) * endR;
 
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * r * 0.12, Math.sin(a) * r * 0.12);
-      ctx.lineTo(Math.cos(a + kink) * midR, Math.sin(a + kink) * midR);
-      ctx.lineTo(Math.cos(a - kink * 0.4) * endR, Math.sin(a - kink * 0.4) * endR);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-      ctx.lineWidth = 1.1;
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.strokeStyle = 'rgba(130, 210, 255, 0.58)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+      ctx.lineWidth = 1.15;
       ctx.stroke();
     }
   }
   ctx.restore();
 
-  // Crisp double-walled prism shell rim
+  // Thick frosted-white outer shield ring
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
-  ctx.lineWidth = Math.max(1.4, r * 0.045);
+  ctx.arc(0, 0, r * 0.93, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(255, 255, 255, ${(0.88 - damageRatio * 0.14).toFixed(3)})`;
+  ctx.lineWidth = Math.max(2.0, r * 0.068);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+  ctx.strokeStyle = `hsla(${liveHue}, 82%, 78%, 0.42)`;
+  ctx.lineWidth = 1.2;
   ctx.stroke();
 
   // HP display: glass bead pips for <= 6 HP, smooth luminous arc + compact frosted badge for > 6 HP
   if (bubble.maxHp <= 6) {
     const spread = Math.min(1.15, (bubble.maxHp - 1) * 0.24);
     const pipR = Math.max(2.3, r * 0.068);
-    const arcR = r * 0.72;
+    const arcR = r * 0.7;
     for (let i = 0; i < bubble.maxHp; i++) {
       const frac = bubble.maxHp === 1 ? 0 : i / (bubble.maxHp - 1) - 0.5;
       const angle = Math.PI * 0.5 + frac * spread;
@@ -548,22 +555,22 @@ function drawCrystalCoreOverlay(
       ctx.beginPath();
       ctx.arc(px, py, pipR, 0, Math.PI * 2);
       if (filled) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
         ctx.fill();
-        ctx.strokeStyle = `hsla(${liveHue}, 82%, 44%, 0.68)`;
+        ctx.strokeStyle = `hsla(${liveHue}, 76%, 46%, 0.62)`;
         ctx.lineWidth = 1;
         ctx.stroke();
       } else {
-        ctx.fillStyle = 'rgba(10, 80, 134, 0.26)';
+        ctx.fillStyle = 'rgba(10, 80, 134, 0.24)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
         ctx.lineWidth = 0.85;
         ctx.stroke();
       }
     }
   } else {
     const ratio = Math.max(0, Math.min(1, bubble.hp / bubble.maxHp));
-    const arcR = r * 0.76;
+    const arcR = r * 0.74;
     const span = Math.PI * 0.68;
     const startA = Math.PI * 0.5 - span * 0.5;
     ctx.beginPath();
@@ -580,13 +587,13 @@ function drawCrystalCoreOverlay(
     ctx.lineCap = 'round';
     ctx.stroke();
 
-    drawHpBadge(ctx, String(bubble.hp), r * 0.56, r, false);
+    drawHpBadge(ctx, String(bubble.hp), r * 0.54, r, false);
   }
 }
 
 /**
- * Compact, radiant Sovereign Boss bubble: golden-prismatic orbital rings,
- * 4 orbiting crown glints, outer circular HP ring, and high-contrast HP badge.
+ * Compact, radiant Sovereign Boss bubble: preserved octagonal prism sheen,
+ * golden-prismatic orbital rings, 4 orbiting crown glints, outer HP gauge, and badge.
  */
 function drawBossOverlay(
   ctx: CanvasRenderingContext2D,
@@ -640,8 +647,45 @@ function drawBossOverlay(
     ctx.fill();
   }
 
-  // Faceted inner sheen
-  drawCrystalCoreOverlay(ctx, { ...bubble, maxHp: 1, hp: 1 }, r * 0.94, 48, time, reducedMotion);
+  // Preserved inner octagonal prism sheen for Sovereign Bosses
+  const innerR = r * 0.94;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, innerR * 0.95, 0, Math.PI * 2);
+  ctx.clip();
+
+  const sides = 8;
+  const outerF = innerR * 0.84;
+  const innerF = innerR * 0.5;
+  const phase = bubble.crackSeed + (reducedMotion ? 0 : Math.sin(time * 0.5 + bubble.id) * 0.08);
+  for (let i = 0; i < sides; i++) {
+    const a0 = phase + (i * Math.PI * 2) / sides;
+    const a1 = phase + ((i + 1) * Math.PI * 2) / sides;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a0) * innerF, Math.sin(a0) * innerF);
+    ctx.lineTo(Math.cos(a0) * outerF, Math.sin(a0) * outerF);
+    ctx.lineTo(Math.cos(a1) * outerF, Math.sin(a1) * outerF);
+    ctx.lineTo(Math.cos(a1) * innerF, Math.sin(a1) * innerF);
+    ctx.closePath();
+    ctx.fillStyle =
+      i % 2 === 0 ? `hsla(${(48 + i * 14) % 360}, 92%, 90%, 0.14)` : 'rgba(255, 255, 255, 0.06)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+  }
+
+  const heartPulse = reducedMotion ? 1 : 0.92 + 0.12 * Math.sin(time * 2.6 + bubble.id);
+  const heartR = innerR * 0.4 * heartPulse;
+  const heartGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, heartR);
+  heartGrad.addColorStop(0, 'rgba(255, 255, 255, 0.62)');
+  heartGrad.addColorStop(0.5, 'hsla(48, 95%, 80%, 0.28)');
+  heartGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.beginPath();
+  ctx.arc(0, 0, heartR, 0, Math.PI * 2);
+  ctx.fillStyle = heartGrad;
+  ctx.fill();
+  ctx.restore();
 
   // Outer golden-prism HP gauge wrapping around the boss orb
   const ratio = Math.max(0, Math.min(1, bubble.hp / Math.max(1, bubble.maxHp)));
@@ -957,9 +1001,28 @@ export function renderBubbleWorld(
   const bank = getSpriteBank();
   ctx.clearRect(0, 0, world.width, world.height);
 
+  const shaking = !options.reducedMotion && world.shakeIntensity > 0.08;
+  if (shaking) {
+    ctx.save();
+    const sx = Math.sin(world.time * 78) * world.shakeIntensity;
+    const sy = Math.cos(world.time * 92) * world.shakeIntensity * 0.7;
+    ctx.translate(sx, sy);
+  }
+
   // 0. Sunlit Frutiger Aero light rays & serene sky bokeh
   drawAeroLightRays(ctx, world.width, world.height, world.time, options.reducedMotion);
   drawSkyBokeh(ctx, world.width, world.height, world.time, options.reducedMotion);
+
+  // Subtle Fresh Catch sunlit-mint low-sky warmth once unlocked (zero UI clutter!)
+  if (world.upgrades.fresh > 0) {
+    const glowH = world.height * 0.28;
+    const freshGlow = ctx.createLinearGradient(0, world.height, 0, world.height - glowH);
+    const alpha = Math.min(0.14, 0.05 + world.upgrades.fresh * 0.004);
+    freshGlow.addColorStop(0, `rgba(164, 255, 206, ${alpha.toFixed(3)})`);
+    freshGlow.addColorStop(1, 'rgba(164, 255, 206, 0)');
+    ctx.fillStyle = freshGlow;
+    ctx.fillRect(0, world.height - glowH, world.width, glowH);
+  }
 
   // 1. Staged expanding Splash Waves & echo rings
   drawSplashWaves(ctx, world.waves);
@@ -1049,21 +1112,30 @@ export function renderBubbleWorld(
     if (!c.active) continue;
     const t = c.life / c.maxLife;
     const alpha = t < 0.16 ? t / 0.16 : 1 - (t - 0.16) / 0.84;
-    const fontSize = c.isBoss ? 29 : c.isCrystal ? 25 : c.rarity >= 0.45 ? 23 : c.rarity > 0 ? 20 : 18;
+    const isFresh = !c.isBoss && c.freshMult >= 1.25;
+    const fontSize = c.isBoss ? 29 : c.isCrystal ? 25 : c.rarity >= 0.45 ? 23 : isFresh ? 21 : c.rarity > 0 ? 20 : 18;
     ctx.font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
 
     ctx.fillStyle = c.isBoss
       ? `rgba(110, 62, 4, ${(alpha * 0.72).toFixed(3)})`
-      : `rgba(6, 72, 126, ${(alpha * 0.58).toFixed(3)})`;
+      : isFresh
+        ? `rgba(8, 86, 62, ${(alpha * 0.66).toFixed(3)})`
+        : `rgba(6, 72, 126, ${(alpha * 0.58).toFixed(3)})`;
     ctx.fillText(c.text, c.x, c.y + 1.5);
     ctx.fillStyle = c.isBoss
       ? `rgba(255, 248, 196, ${alpha.toFixed(3)})`
-      : c.isCrystal
-        ? `rgba(232, 255, 246, ${alpha.toFixed(3)})`
-        : c.rarity > 0
-          ? `hsla(${c.hue}, 100%, 92%, ${alpha.toFixed(3)})`
-          : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+      : isFresh
+        ? `rgba(208, 255, 222, ${alpha.toFixed(3)})`
+        : c.isCrystal
+          ? `rgba(232, 255, 246, ${alpha.toFixed(3)})`
+          : c.rarity > 0
+            ? `hsla(${c.hue}, 100%, 92%, ${alpha.toFixed(3)})`
+            : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
     ctx.fillText(c.text, c.x, c.y);
   }
   ctx.restore();
+
+  if (shaking) {
+    ctx.restore();
+  }
 }

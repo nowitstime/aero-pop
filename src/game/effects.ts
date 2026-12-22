@@ -50,6 +50,7 @@ export function createEmptyCue(): FloatingCue {
     hue: 196,
     isCrystal: false,
     isBoss: false,
+    freshMult: 1,
   };
 }
 
@@ -118,6 +119,20 @@ export function spawnCrackSparks(
   }
 }
 
+export function spawnTapRipple(world: BubbleWorld, x: number, y: number): void {
+  const ring = world.rings[world.ringCursor];
+  world.ringCursor = (world.ringCursor + 1) % world.rings.length;
+  ring.active = true;
+  ring.x = x;
+  ring.y = y;
+  ring.startRadius = 4;
+  ring.maxRadius = 26;
+  ring.life = 0;
+  ring.maxLife = 0.22;
+  ring.hue = 196;
+  ring.isShockwave = false;
+}
+
 export function spawnPopEffects(
   world: BubbleWorld,
   x: number,
@@ -129,7 +144,8 @@ export function spawnPopEffects(
   isCrystal: boolean,
   rng: Rng = Math.random,
   shockwaveRadius?: number,
-  isBoss = false
+  isBoss = false,
+  freshMult = 1
 ): void {
   const ring = world.rings[world.ringCursor];
   world.ringCursor = (world.ringCursor + 1) % world.rings.length;
@@ -185,11 +201,15 @@ export function spawnPopEffects(
   cue.vy = y < 60 ? 22 : isBoss ? -42 : -52;
   cue.life = 0;
   cue.maxLife = isBoss ? 1.15 : isCrystal || rarity > 0.35 ? 0.82 : 0.62;
-  cue.text = `+${formatCompactNumber(payout)}`;
+  cue.text =
+    freshMult >= 1.25
+      ? `+${formatCompactNumber(payout)} ×${freshMult.toFixed(1).replace(/\.0$/, '')}`
+      : `+${formatCompactNumber(payout)}`;
   cue.rarity = rarity;
   cue.hue = isBoss ? 48 : hue;
   cue.isCrystal = isCrystal;
   cue.isBoss = isBoss;
+  cue.freshMult = freshMult;
 }
 
 export function spawnChainArc(

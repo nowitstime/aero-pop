@@ -7,6 +7,7 @@ import {
   getChainBranches,
   getChainTargets,
   getCrystalSpawnChance,
+  getFreshCatchMaxBonus,
   getPopDamage,
   getRapidBeams,
   getRapidFireRate,
@@ -140,6 +141,20 @@ function PassiveIcon({ id }: { id: PassiveUpgradeId }) {
       </svg>
     );
   }
+  if (id === 'fresh') {
+    return (
+      <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
+        <path
+          d="M3 18.5C6.8 14.8 17.2 14.8 21 18.5"
+          stroke="#15803d"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+        <circle cx="12" cy="10.2" r="4.8" fill="#86efac" fillOpacity="0.55" stroke="#0a66a8" strokeWidth="1.6" />
+        <circle cx="10.4" cy="8.6" r="1.2" fill="#ffffff" />
+      </svg>
+    );
+  }
   if (id === 'power') {
     return (
       <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
@@ -231,6 +246,13 @@ function getPassiveSummary(
     const cur = getValueMultiplier(level);
     const nxt = getValueMultiplier(level + 1);
     return isMax ? `×${cur} pop value (Max)` : `×${cur} → ×${nxt} all payouts`;
+  }
+  if (id === 'fresh') {
+    const cur = Number((1 + getFreshCatchMaxBonus(level)).toFixed(2));
+    const nxt = Number((1 + getFreshCatchMaxBonus(level + 1)).toFixed(2));
+    if (isMax) return `Up to ×${cur} low-sky bonus (Max)`;
+    if (level === 0) return 'Bonus payout for popping low near hills';
+    return `Up to ×${cur} → ×${nxt} low-sky bonus`;
   }
   if (id === 'power') {
     const cur = getPopDamage(level);

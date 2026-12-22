@@ -1,4 +1,4 @@
-export type PassiveUpgradeId = 'flow' | 'value' | 'power' | 'rarity' | 'pins';
+export type PassiveUpgradeId = 'flow' | 'value' | 'fresh' | 'power' | 'rarity' | 'pins';
 export type EquipModeId = 'tap' | 'rapid' | 'splash' | 'chain';
 export type UnlockableModeId = Exclude<EquipModeId, 'tap'>;
 export type AnyUpgradeId = PassiveUpgradeId | UnlockableModeId;
@@ -7,6 +7,7 @@ export type BubbleKind = 'normal' | 'crystal' | 'boss';
 export interface UpgradeLevels {
   flow: number;
   value: number;
+  fresh: number;
   power: number;
   rarity: number;
   pins: number;
@@ -170,6 +171,7 @@ export interface FloatingCue {
   hue: number;
   isCrystal: boolean;
   isBoss: boolean;
+  freshMult: number;
 }
 
 export interface RapidPointerState {
@@ -255,6 +257,8 @@ export interface BubbleWorld {
   time: number;
   spawnTimer: number;
   bossTimer: number;
+  hitStopTimer: number;
+  shakeIntensity: number;
   pops: number;
   totalPopped: number;
   cachedLevel: number;

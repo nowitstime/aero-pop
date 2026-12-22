@@ -3,7 +3,10 @@ import {
   CRYSTAL_UNLOCK_RARITY_LEVEL,
   getBossBaseValue,
   getBossSpawnInterval,
+  getChainBranches,
+  getChainTargets,
   getCrystalSpawnChance,
+  getFreshCatchMaxBonus,
   getRapidBeams,
   getRapidFireRate,
   getSkyStarCount,
@@ -13,14 +16,13 @@ import {
   getUpgradeCost,
   getValueMultiplier,
   hasSplashEcho,
-  getChainBranches,
-  getChainTargets,
 } from '../src/game/balance';
 import type { AnyUpgradeId } from '../src/game/types';
 
 const ALL_IDS: AnyUpgradeId[] = [
   'flow',
   'value',
+  'fresh',
   'power',
   'rarity',
   'pins',
@@ -44,10 +46,11 @@ function avgBaseValue(rarityLv: number, powerLv: number): number {
   return (1 - cChance) * baseAvg + cChance * crystalBv;
 }
 
-function simulate(activeCps: number, label: string): void {
+function simulate(activeCps: number, avgDepthRatio: number, label: string): void {
   const levels: Record<AnyUpgradeId, number> = {
     flow: 0,
     value: 0,
+    fresh: 0,
     power: 0,
     rarity: 0,
     pins: 0,
@@ -91,25 +94,30 @@ function simulate(activeCps: number, label: string): void {
         : activeCps *
           (1 + getChainTargets(levels.chain) * getChainBranches(levels.chain) * 0.42);
 
-    const activePps = Math.max(activeCps, rapidRate, splashRate, chainRate);
+    const activePps =
+      activeCps > 0.5 ? Math.max(activeCps, rapidRate, splashRate, chainRate) : activeCps;
     const starCount = getSkyStarCount(levels.pins);
     const starPps =
       starCount === 0 ? 0 : (0.28 + starCount * 0.34 + levels.pins * 0.14) * flowSpeed;
 
-    const totalPps = Math.min(spawnCap, activePps + starPps);
+    const effActive = Math.min(spawnCap, activePps);
+    const effStars = Math.min(Math.max(0, spawnCap - effActive), starPps);
+
     const bv = avgBaseValue(levels.rarity, levels.power);
     const mult = getValueMultiplier(levels.value);
-    let inc = totalPps * bv * mult;
+    const freshMult = 1 + getFreshCatchMaxBonus(levels.fresh) * avgDepthRatio;
+    let inc = (effActive * freshMult + effStars) * bv * mult;
 
     if (levels.rarity >= BOSS_UNLOCK_RARITY_LEVEL) {
       const killProb = Math.min(
         0.92,
-        0.38 +
+        (activeCps >= 1.0 ? 0.38 : 0.12) +
           levels.power * 0.025 +
           (Math.max(levels.rapid, levels.splash, levels.chain) >= 5 ? 0.2 : 0)
       );
       const bossVal = getBossBaseValue(levels.rarity, levels.power) * mult;
-      inc += (bossVal * killProb) / getBossSpawnInterval(levels.rarity);
+      const bossFresh = 1 + getFreshCatchMaxBonus(levels.fresh) * avgDepthRatio * 0.7;
+      inc += (bossVal * bossFresh * killProb) / getBossSpawnInterval(levels.rarity);
     }
     return inc;
   };
@@ -142,6 +150,7 @@ function simulate(activeCps: number, label: string): void {
       bought = true;
 
       record('first_upgrade', t, `${pick.id} Lv${levels[pick.id]}`);
+      if (pick.id === 'fresh' && levels.fresh === 1) record('fresh_catch_1', t, 'Fresh Catch Lv1');
       if (pick.id === 'pins' && levels.pins === 1) record('sky_stars_1', t, 'Sky Stars Lv1');
       if (pick.id === 'rarity' && levels.rarity === CRYSTAL_UNLOCK_RARITY_LEVEL) {
         record('crystals_unlock', t, `Rarity Lv${CRYSTAL_UNLOCK_RARITY_LEVEL}`);
@@ -166,11 +175,12 @@ function simulate(activeCps: number, label: string): void {
     }
   }
 
-  console.log(`\n=== ${label} (${activeCps} clicks/s, ${totalPossible} total levels) ===`);
+  console.log(`\n=== ${label} (cps=${activeCps}, depth=${avgDepthRatio.toFixed(2)}, ${totalPossible} levels) ===`);
   for (const [tag, mins, detail] of milestones) {
     console.log(`  ${tag.padEnd(16)} ${mins.toFixed(2).padStart(6)} min  | ${detail}`);
   }
 }
 
-simulate(2.6, 'Active Player');
-simulate(0.8, 'Relaxed / Semi-Idle Player');
+simulate(2.6, 0.8, 'Active Low-Catcher');
+simulate(1.4, 0.45, 'Casual Mid-Sky');
+simulate(0.4, 0.3, 'Semi-Idle Star-Focused');

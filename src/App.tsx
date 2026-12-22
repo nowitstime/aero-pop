@@ -33,6 +33,11 @@ import {
   type PwaController,
   type PwaStateSnapshot,
 } from './pwa/pwaManager';
+import {
+  createBackNavController,
+  type BackNavController,
+  type NavView,
+} from './pwa/backNav';
 
 type GameState = 'title' | 'playing' | 'paused';
 
@@ -82,6 +87,9 @@ export default function App() {
   const gameStateRef = useRef<GameState>(gameState);
   gameStateRef.current = gameState;
 
+  const drawerOpenRef = useRef(drawerOpen);
+  drawerOpenRef.current = drawerOpen;
+
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<BubbleWorld | null>(null);
@@ -94,6 +102,7 @@ export default function App() {
   const lastProgressSyncRef = useRef(0);
   const restartLoopRef = useRef<(() => void) | null>(null);
   const pwaRef = useRef<PwaController | null>(null);
+  const backNavRef = useRef<BackNavController | null>(null);
 
   useEffect(() => {
     const engine = new AeroSoundEngine();
@@ -181,7 +190,9 @@ export default function App() {
     soundRef.current?.unlock();
     soundRef.current?.playUiClick();
     document.body.dataset.state = 'playing';
+    setDrawerOpen(false);
     setGameState('playing');
+    backNavRef.current?.push('playing');
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -195,11 +206,14 @@ export default function App() {
     if (saveDirtyRef.current) {
       flushSave();
     }
-    setGameState((prev) => {
-      if (prev === 'playing') return 'paused';
-      if (prev === 'paused') return 'playing';
-      return prev;
-    });
+    if (gameStateRef.current === 'playing') {
+      setGameState('paused');
+      backNavRef.current?.push('paused');
+    } else if (gameStateRef.current === 'paused') {
+      const target: NavView = drawerOpenRef.current ? 'drawer' : 'playing';
+      setGameState('playing');
+      backNavRef.current?.popTo(target);
+    }
   }, [flushSave, releaseRapid]);
 
   const handleToggleMute = useCallback(() => {
@@ -217,7 +231,13 @@ export default function App() {
   const handleToggleDrawer = useCallback(() => {
     soundRef.current?.unlock();
     soundRef.current?.playUiClick();
-    setDrawerOpen((prev) => !prev);
+    if (drawerOpenRef.current) {
+      setDrawerOpen(false);
+      backNavRef.current?.popTo('playing');
+    } else {
+      setDrawerOpen(true);
+      backNavRef.current?.push('drawer');
+    }
   }, []);
 
   const handleBuyPassive = useCallback(
@@ -293,6 +313,7 @@ export default function App() {
       setPulseKey(0);
     }
     setGameState('playing');
+    backNavRef.current?.popTo('playing');
   }, [flushSave, releaseRapid]);
 
   const handleReturnToTitle = useCallback(() => {
@@ -306,6 +327,38 @@ export default function App() {
     setIsHoveringBubble(false);
     setDrawerOpen(false);
     setGameState('title');
+    backNavRef.current?.popTo('title');
+  }, [flushSave, releaseRapid]);
+
+  // Android hardware / gesture Back button stack:
+  // Drawer -> Playing, Pause -> Drawer/Playing, Playing -> Title, Title -> exit app naturally
+  useEffect(() => {
+    const nav = createBackNavController({
+      initialView: gameStateRef.current === 'playing' ? 'playing' : 'title',
+      onNavigate: (view) => {
+        releaseRapid();
+        if (view === 'title') {
+          if (saveDirtyRef.current) flushSave();
+          hoveredIdRef.current = null;
+          setIsHoveringBubble(false);
+          setDrawerOpen(false);
+          setGameState('title');
+        } else if (view === 'playing') {
+          setDrawerOpen(false);
+          setGameState('playing');
+        } else if (view === 'drawer') {
+          setDrawerOpen(true);
+          setGameState('playing');
+        } else if (view === 'paused') {
+          setGameState('paused');
+        }
+      },
+    });
+    backNavRef.current = nav;
+    return () => {
+      nav.cleanup();
+      backNavRef.current = null;
+    };
   }, [flushSave, releaseRapid]);
 
   // Global keyboard shortcuts, pointer release safety & save flushing
@@ -343,10 +396,11 @@ export default function App() {
           handleToggleDrawer();
         } else if (key === '1') handleBuyPassive('flow');
         else if (key === '2') handleBuyPassive('value');
-        else if (key === '3') handleBuyPassive('power');
-        else if (key === '4') handleBuyPassive('rarity');
-        else if (key === '5') handleBuyPassive('pins');
-        else if (key === '6') {
+        else if (key === '3') handleBuyPassive('fresh');
+        else if (key === '4') handleBuyPassive('power');
+        else if (key === '5') handleBuyPassive('rarity');
+        else if (key === '6') handleBuyPassive('pins');
+        else if (key === '7') {
           const eq = worldRef.current?.equippedMode;
           if (eq && eq !== 'tap') handleUpgradeMode(eq);
         } else if (key === 'q' || key === 'Q') handleSelectOrUnlockMode('tap');
@@ -514,7 +568,7 @@ export default function App() {
 
       if (stepRes.poppedCount > 0) {
         saveDirtyRef.current = true;
-        if (stepRes.leveledUp) {
+        if (stepRes.leveledUp || stepRes.bossShattered) {
           setPulseKey((k) => k + 1);
           lastProgressSyncRef.current = now;
           setProgress(stepRes.progress);
@@ -661,7 +715,7 @@ export default function App() {
 
     saveDirtyRef.current = true;
     const now = performance.now();
-    if (result.leveledUp) {
+    if (result.leveledUp || result.wasBoss) {
       setPulseKey((k) => k + 1);
       flushSave(world);
     } else if (now - lastSaveTimeRef.current >= SAVE_FLUSH_INTERVAL_MS) {
