@@ -122,7 +122,7 @@ interface Scene {
   draw(ctx: FrameClock, world: BubbleWorld, dpr: number): void;
 }
 
-const EFFECT_LAYERS = ['droplets', 'rings', 'cues', 'arcs', 'waves', 'rapidBeams'] as const;
+const EFFECT_LAYERS = ['droplets', 'rings', 'cues', 'arcs', 'rapidBeams'] as const;
 
 function drawWorld(clock: FrameClock, world: BubbleWorld, dpr: number): void {
   clock.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -171,7 +171,7 @@ export function createSpeedTest(initialWidth: number, initialHeight: number): Sp
       pops: 0,
       totalPopped: 9e7,
       upgrades: { flow: 24, value: 22, fresh: 20, power: 21, rarity: 19, pins: 14, spikeBonus: 0, streak: 0, bounty: 0, fever: 0 },
-      modes: { rapid: 13, splash: 11, chain: 11 },
+      modes: { rapid: 13, chain: 11 },
       equippedMode: 'chain',
     },
     rng

@@ -13,7 +13,6 @@ import {
   type RapidBeam,
   type RapidPointerState,
   type SkySpike,
-  type SplashWave,
 } from './bubbleEngine';
 import { markRepainted, type DrawContext } from './drawContext';
 
@@ -1275,36 +1274,6 @@ function drawGlassyBubble(
   ctx.restore();
 }
 
-function drawSplashWaves(ctx: DrawContext, waves: SplashWave[]): void {
-  for (let i = 0; i < waves.length; i++) {
-    const wave = waves[i];
-    if (!wave.active || wave.delay > 0) continue;
-    const t = Math.min(1, wave.radius / Math.max(1, wave.maxRadius));
-    const alpha = (1 - t * 0.82) * (wave.isEcho ? 0.78 : 0.94);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
-    ctx.fillStyle = `hsla(${wave.hue}, 95%, 86%, ${(alpha * (wave.isEcho ? 0.1 : 0.14)).toFixed(3)})`;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-    ctx.lineWidth = Math.max(1.5, (wave.isEcho ? 3.8 : 5.4) * (1 - t * 0.65));
-    ctx.stroke();
-
-    if (wave.radius > 12) {
-      ctx.beginPath();
-      ctx.arc(wave.x, wave.y, wave.radius * 0.88, 0, Math.PI * 2);
-      ctx.strokeStyle = `hsla(${wave.hue}, 96%, 72%, ${(alpha * 0.74).toFixed(3)})`;
-      ctx.lineWidth = Math.max(1, 2.8 * (1 - t * 0.6));
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-}
-
 function drawSkySpikes(
   ctx: DrawContext,
   bank: BubbleSpriteBank,
@@ -1709,9 +1678,6 @@ export function renderBubbleWorld(
     ctx.fillStyle = freshGlow;
     ctx.fillRect(0, world.height - glowH, world.width, glowH);
   }
-
-  // 1. Staged expanding Splash Waves & echo rings
-  drawSplashWaves(ctx, world.waves);
 
   // 2. Optical pop rings
   ctx.save();

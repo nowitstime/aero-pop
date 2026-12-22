@@ -8,7 +8,6 @@ import type {
   PopRing,
   RapidBeam,
   Rng,
-  SplashWave,
 } from './types';
 
 export const MAX_DROPLETS = 280;
@@ -16,7 +15,6 @@ export const MAX_RINGS = 48;
 export const MAX_CUES = 42;
 export const MAX_ARCS = 56;
 export const MAX_RAPID_BEAMS = 24;
-export const MAX_WAVES = 16;
 export const MAX_CHAIN_QUEUE = 28;
 
 export function createEmptyDroplet(): DropletParticle {
@@ -63,23 +61,6 @@ export function createEmptyArc(): ChainArc {
 
 export function createEmptyRapidBeam(): RapidBeam {
   return { active: false, x1: 0, y1: 0, x2: 0, y2: 0, life: 0, maxLife: 0.14, hue: 196 };
-}
-
-export function createEmptyWave(): SplashWave {
-  return {
-    active: false,
-    delay: 0,
-    x: 0,
-    y: 0,
-    radius: 0,
-    maxRadius: 120,
-    speed: 440,
-    damage: 1,
-    hitsRemaining: 0,
-    hitIds: [],
-    hue: 196,
-    isEcho: false,
-  };
 }
 
 export function createEmptyChainHop(): PendingChainHop {
@@ -148,7 +129,6 @@ export function spawnPopEffects(
   rarity: number,
   isCrystal: boolean,
   rng: Rng = Math.random,
-  shockwaveRadius?: number,
   isBoss = false,
   freshMult = 1,
   isSpikeBonus = false
@@ -160,11 +140,11 @@ export function spawnPopEffects(
   ring.y = y;
   ring.startRadius = radius * 0.82;
   ring.maxRadius =
-    shockwaveRadius ?? radius * (isBoss ? 3.2 : isCrystal ? 2.0 : rarity > 0.35 ? 1.7 : 1.5);
+    radius * (isBoss ? 3.2 : isCrystal ? 2.0 : rarity > 0.35 ? 1.7 : 1.5);
   ring.life = 0;
-  ring.maxLife = isBoss ? 0.56 : shockwaveRadius ? 0.38 : isCrystal ? 0.38 : 0.34;
+  ring.maxLife = isBoss ? 0.56 : isCrystal ? 0.38 : 0.34;
   ring.hue = isBoss ? 48 : hue;
-  ring.isShockwave = Boolean(shockwaveRadius) || isBoss;
+  ring.isShockwave = isBoss;
   ring.burstRadius = radius;
   ring.burstClear = rarity <= 0;
 
@@ -278,34 +258,6 @@ export function spawnRapidBeam(
   beam.life = 0;
   beam.maxLife = 0.14;
   beam.hue = hue;
-}
-
-export function spawnSplashWave(
-  world: BubbleWorld,
-  x: number,
-  y: number,
-  maxRadius: number,
-  damage: number,
-  maxHits: number,
-  primaryId: number,
-  hue: number,
-  delay = 0,
-  isEcho = false
-): void {
-  const wave = world.waves[world.waveCursor];
-  world.waveCursor = (world.waveCursor + 1) % world.waves.length;
-  wave.active = true;
-  wave.delay = delay;
-  wave.x = x;
-  wave.y = y;
-  wave.radius = 18;
-  wave.maxRadius = maxRadius;
-  wave.speed = maxRadius / (isEcho ? 0.32 : 0.28);
-  wave.damage = damage;
-  wave.hitsRemaining = maxHits;
-  wave.hitIds = [primaryId];
-  wave.hue = hue;
-  wave.isEcho = isEcho;
 }
 
 export function enqueueChainHop(

@@ -9,7 +9,7 @@ export type PassiveUpgradeId =
   | 'streak'
   | 'bounty'
   | 'fever';
-export type EquipModeId = 'tap' | 'rapid' | 'splash' | 'chain';
+export type EquipModeId = 'tap' | 'rapid' | 'chain';
 export type UnlockableModeId = Exclude<EquipModeId, 'tap'>;
 export type AnyUpgradeId = PassiveUpgradeId | UnlockableModeId;
 export type BubbleKind = 'normal' | 'crystal' | 'boss';
@@ -29,7 +29,6 @@ export interface UpgradeLevels {
 
 export interface ModeLevels {
   rapid: number;
-  splash: number;
   chain: number;
 }
 
@@ -105,21 +104,6 @@ export interface SkySpike {
   /** Seconds each tip stays gold after the player's own pops; gold tips pay the Spike Bonus */
   goldTips: number[];
   flash: number;
-}
-
-export interface SplashWave {
-  active: boolean;
-  delay: number;
-  x: number;
-  y: number;
-  radius: number;
-  maxRadius: number;
-  speed: number;
-  damage: number;
-  hitsRemaining: number;
-  hitIds: number[];
-  hue: number;
-  isEcho: boolean;
 }
 
 export interface PendingChainHop {
@@ -231,7 +215,7 @@ export type SoundEvent =
   | { type: 'bossShatter' }
   | { type: 'glassClink'; damageRatio: number }
   | { type: 'pinDeflect' }
-  | { type: 'mode'; mode: 'rapid' | 'splash' | 'chain' }
+  | { type: 'mode'; mode: 'rapid' | 'chain' }
   | { type: 'tierComplete' }
   | { type: 'feverStart' };
 
@@ -313,8 +297,6 @@ export interface BubbleWorld {
   /** Seconds until Rapid may turn another tip gold */
   rapidGoldCooldown: number;
   bubbles: Bubble[];
-  waves: SplashWave[];
-  waveCursor: number;
   chainQueue: PendingChainHop[];
   chainQueueCursor: number;
   arcs: ChainArc[];
