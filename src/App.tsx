@@ -4,6 +4,7 @@ import { AeroHud } from './components/AeroHud';
 import { AeroPauseModal } from './components/AeroPauseModal';
 import { AeroTitleOverlay } from './components/AeroTitleOverlay';
 import { FpsCounter } from './components/FpsCounter';
+import { PerfReportDialog, PerfStatus } from './components/PerfPanel';
 import { UpgradeDrawer } from './components/UpgradeDrawer';
 import {
   adoptSavedProgress,
@@ -37,6 +38,12 @@ import {
 } from './game/bubbleEngine';
 import { renderBubbleWorld } from './game/bubbleRenderer';
 import { createFrameClock } from './game/frameClock';
+import {
+  createPlayRecording,
+  createSpeedTest,
+  type PlayRecording,
+  type SpeedTest,
+} from './game/perfSession';
 import { AeroSoundEngine } from './game/soundEngine';
 import {
   createPwaController,
@@ -87,6 +94,8 @@ export default function App() {
   const [pulseKey, setPulseKey] = useState(0);
   const [muted, setMuted] = useState(loadMuted);
   const [showFps, setShowFps] = useState(loadShowFps);
+  const [perfSession, setPerfSession] = useState<PlayRecording | SpeedTest | null>(null);
+  const [perfReport, setPerfReport] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isHoveringBubble, setIsHoveringBubble] = useState(false);
   const [bgFailed, setBgFailed] = useState(false);
@@ -100,6 +109,9 @@ export default function App() {
 
   const drawerOpenRef = useRef(drawerOpen);
   drawerOpenRef.current = drawerOpen;
+
+  const perfSessionRef = useRef(perfSession);
+  perfSessionRef.current = perfSession;
 
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -285,6 +297,30 @@ export default function App() {
     }
   }, []);
 
+  const handleStartPerf = useCallback(
+    (kind: 'record' | 'test') => {
+      const world = worldRef.current;
+      if (!world || gameStateRef.current !== 'paused') return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      setPerfReport(null);
+      setPerfSession(
+        kind === 'record' ? createPlayRecording(world, dpr) : createSpeedTest(world.width, world.height)
+      );
+      handleTogglePause();
+    },
+    [handleTogglePause]
+  );
+
+  // Pausing or leaving the game drops an unfinished recording or test
+  useEffect(() => {
+    if (gameState !== 'playing') setPerfSession(null);
+  }, [gameState]);
+
+  useEffect(() => {
+    if (perfSession?.kind !== 'test') return;
+    return () => perfSession.dispose();
+  }, [perfSession]);
+
   const handleToggleFps = useCallback(() => {
     soundRef.current?.unlock();
     soundRef.current?.playUiClick();
@@ -435,6 +471,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (isEditableElement(e.target)) return;
+      if (perfSessionRef.current?.kind === 'test') return;
 
       const key = e.key;
       soundRef.current?.unlock();
@@ -569,7 +606,9 @@ export default function App() {
     const draw = (hoveredBubbleId: number | null, pointerPos: { x: number; y: number } | null) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderBubbleWorld(ctx, world, { hoveredBubbleId, pointerPos, reducedMotion });
+      const drawDone = performance.now();
       clock.present();
+      return drawDone;
     };
 
     const syncCanvasSize = (width: number, height: number) => {
@@ -616,7 +655,14 @@ export default function App() {
 
     syncCanvasDataAttributes();
 
+    const finishPerf = (report: string) => {
+      perfSessionRef.current = null;
+      setPerfSession(null);
+      setPerfReport(`${report}\nUpgrades panel ${drawerOpenRef.current ? 'open' : 'closed'}`);
+    };
+
     const frame = (now: number) => {
+      const workStart = performance.now();
       const rawDt = (now - lastTimestamp) / 1000;
       lastTimestamp = now;
 
@@ -628,6 +674,13 @@ export default function App() {
           setProgress(getWorldSnapshot(world));
         }
         draw(null, null);
+        return;
+      }
+
+      const perf = perfSessionRef.current;
+      if (perf?.kind === 'test') {
+        const report = perf.frame(now, clock, dpr);
+        if (report) finishPerf(report);
         return;
       }
 
@@ -681,7 +734,27 @@ export default function App() {
       }
 
       const isPlaying = gameStateRef.current === 'playing';
-      draw(isPlaying ? hoveredIdRef.current : null, isPlaying ? pointerPosRef.current : null);
+      const simDone = performance.now();
+      const drawDone = draw(
+        isPlaying ? hoveredIdRef.current : null,
+        isPlaying ? pointerPosRef.current : null
+      );
+
+      if (perf?.kind === 'record') {
+        const report = perf.add(
+          {
+            at: now,
+            waitMs: workStart - now,
+            simMs: simDone - workStart,
+            drawMs: drawDone - simDone,
+            presentMs: performance.now() - drawDone,
+            bubbles: world.bubbles.length,
+            droplets: world.droplets.filter((p) => p.active).length,
+          },
+          clock
+        );
+        if (report) finishPerf(report);
+      }
 
       metaSyncTimer += Math.min(rawDt, 0.05);
       if (metaSyncTimer >= 0.2) {
@@ -919,6 +992,7 @@ export default function App() {
           updateStatus={pwaState.status}
           showFps={showFps}
           onToggleFps={handleToggleFps}
+          onStartPerf={handleStartPerf}
           onResume={handleTogglePause}
           onReset={handleReset}
           onTitle={handleReturnToTitle}
@@ -928,6 +1002,10 @@ export default function App() {
       )}
 
       {showFps && <FpsCounter />}
+      {perfSession && <PerfStatus session={perfSession} />}
+      {perfReport !== null && (
+        <PerfReportDialog report={perfReport} onClose={() => setPerfReport(null)} />
+      )}
     </main>
   );
 }

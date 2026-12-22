@@ -8,6 +8,7 @@ interface AeroPauseModalProps {
   updateStatus: PwaUpdateStatus;
   showFps: boolean;
   onToggleFps: () => void;
+  onStartPerf: (kind: 'record' | 'test') => void;
   onResume: () => void;
   onReset: () => void;
   onTitle: () => void;
@@ -36,6 +37,7 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
   updateStatus,
   showFps,
   onToggleFps,
+  onStartPerf,
   onResume,
   onReset,
   onTitle,
@@ -197,6 +199,25 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
               />
             </span>
           </button>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              data-testid="perf-test"
+              onClick={() => onStartPerf('test')}
+              className="aero-btn-glass cursor-pointer rounded-full py-2 px-3 text-xs font-semibold text-[#064a7d] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
+            >
+              Speed test
+            </button>
+            <button
+              type="button"
+              data-testid="perf-record"
+              onClick={() => onStartPerf('record')}
+              className="aero-btn-glass cursor-pointer rounded-full py-2 px-3 text-xs font-semibold text-[#064a7d] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0872be]"
+            >
+              Record 20 s
+            </button>
+          </div>
         </div>
 
         <div className="mt-5 flex items-center justify-between gap-2 border-t border-white/60 pt-3.5 text-[11px] font-medium text-[#1b6594]">

@@ -456,7 +456,7 @@ function getSpectrumStop(hue: number): number {
   return Math.round(((((hue % 360) + 360) % 360) / 360) * SPECTRUM_STOPS) % SPECTRUM_STOPS;
 }
 
-function getSpriteBank(): BubbleSpriteBank {
+export function getSpriteBank(): BubbleSpriteBank {
   if (cachedBank) return cachedBank;
   const spectrum: HTMLCanvasElement[] = [];
   for (let i = 0; i < SPECTRUM_STOPS; i++) {

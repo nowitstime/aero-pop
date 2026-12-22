@@ -4,7 +4,14 @@ export type FrameClockRequest =
   | { type: 'tickDone' }
   | { type: 'run'; running: boolean };
 
-export type FrameClockReply = { type: 'tick'; at: number };
+export interface ScreenCounts {
+  /** Screen refreshes since the clock started */
+  refreshes: number;
+  /** Refreshes that had a new picture ready */
+  shown: number;
+}
+
+export type FrameClockReply = { type: 'tick'; at: number } & ScreenCounts;
 
 export interface FrameClock {
   kind: 'page' | 'worker';
@@ -14,6 +21,10 @@ export interface FrameClock {
   resize(width: number, height: number): void;
   /** Puts what was drawn on screen */
   present(): void;
+  /** Puts a finished picture on screen instead of what was drawn in ctx */
+  presentBitmap(bitmap: ImageBitmap): void;
+  /** Null when the page itself is the clock and cannot know */
+  getScreenCounts(): ScreenCounts | null;
   start(): void;
   stop(): void;
   dispose(): void;
@@ -95,6 +106,14 @@ function createPageClock(canvas: HTMLCanvasElement, onFrame: (now: number) => vo
     present() {
       countFrame();
     },
+    presentBitmap(bitmap) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      countFrame();
+    },
+    getScreenCounts: () => null,
     start() {
       if (rafId === 0) rafId = window.requestAnimationFrame(tick);
     },
@@ -123,6 +142,7 @@ function createWorkerClock(
     worker.postMessage(message, transfer);
 
   let running = false;
+  let counts: ScreenCounts = { refreshes: 0, shown: 0 };
   let ticked = false;
   let silentChecks = 0;
   let broken = false;
@@ -134,6 +154,7 @@ function createWorkerClock(
 
   worker.onmessage = ({ data }: MessageEvent<FrameClockReply>) => {
     ticked = true;
+    counts = data;
     try {
       if (running) onFrame(data.at - performance.timeOrigin);
     } finally {
@@ -163,6 +184,11 @@ function createWorkerClock(
       const bitmap = surface.transferToImageBitmap();
       send({ type: 'frame', bitmap }, [bitmap]);
     },
+    presentBitmap(bitmap) {
+      countFrame();
+      send({ type: 'frame', bitmap }, [bitmap]);
+    },
+    getScreenCounts: () => counts,
     start() {
       if (running) return;
       running = true;

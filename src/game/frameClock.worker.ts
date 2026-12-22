@@ -23,6 +23,8 @@ const queue: ImageBitmap[] = [];
 let running = false;
 let scheduled = false;
 let pendingTicks = 0;
+let refreshes = 0;
+let shown = 0;
 
 function schedule(): void {
   if (scheduled || (!running && queue.length === 0)) return;
@@ -32,6 +34,7 @@ function schedule(): void {
 
 function onRefresh(now: number): void {
   scheduled = false;
+  refreshes += 1;
   const bitmap = queue.shift();
   if (bitmap && canvas && output) {
     if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
@@ -39,11 +42,12 @@ function onRefresh(now: number): void {
       canvas.height = bitmap.height;
     }
     output.transferFromImageBitmap(bitmap);
+    shown += 1;
   }
   if (running && pendingTicks < MAX_PENDING_TICKS) {
     pendingTicks += 1;
     // Workers count time from their own start, so send a time both sides agree on
-    scope.postMessage({ type: 'tick', at: performance.timeOrigin + now });
+    scope.postMessage({ type: 'tick', at: performance.timeOrigin + now, refreshes, shown });
   }
   schedule();
 }

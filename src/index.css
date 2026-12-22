@@ -353,3 +353,8 @@
   }
 }
 
+
+/* Speed test only: measures the game without the menus on top of it */
+.perf-hide-menus main > :nth-child(n + 3):not([data-testid='perf-status']) {
+  display: none;
+}
