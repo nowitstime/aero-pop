@@ -310,6 +310,8 @@ export interface BubbleWorld {
   /** Recent income per second before Streak and Fever, without boss payouts. Sets Boss Bounty. */
   recentIncome: number;
   pins: SkySpike[];
+  /** Seconds until Rapid may turn another tip gold */
+  rapidGoldCooldown: number;
   bubbles: Bubble[];
   waves: SplashWave[];
   waveCursor: number;

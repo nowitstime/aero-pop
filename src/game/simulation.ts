@@ -7,6 +7,7 @@ import {
   getFeverMultiplier,
   getFeverSeconds,
   getStreakMultiplier,
+  RAPID_GOLD_TIPS_PER_SECOND,
   RAPID_STREAK_HITS_PER_SECOND,
   STREAK_DRAIN_PER_SECOND,
   STREAK_FULL_HITS,
@@ -205,6 +206,8 @@ function chargeSpikesFromPop(world: BubbleWorld): void {
 /** With Spike Bonus, each bubble the player pops turns one sharp tip gold */
 function gildSpikeTip(world: BubbleWorld): void {
   if (world.upgrades.spikeBonus <= 0) return;
+  const isRapid = world.equippedMode === 'rapid';
+  if (isRapid && world.rapidGoldCooldown > 0) return;
   let plainest: SkySpike | null = null;
   let fewestGold = SPIKE_TIP_COUNT;
   for (const spike of world.pins) {
@@ -216,6 +219,7 @@ function gildSpikeTip(world: BubbleWorld): void {
   }
   if (!plainest) return;
   const { tips, goldTips } = plainest;
+  if (isRapid) world.rapidGoldCooldown = 1 / RAPID_GOLD_TIPS_PER_SECOND;
   goldTips[tips.findIndex((tip, k) => tip >= 1 && goldTips[k] <= 0)] = GOLD_TIP_SECONDS;
 }
 
@@ -238,6 +242,7 @@ function stepSpikes(
   enableActivePlay: boolean,
   reducedMotion: boolean
 ): void {
+  world.rapidGoldCooldown = Math.max(0, world.rapidGoldCooldown - dt);
   const motionScale = reducedMotion ? 0.25 : 1;
   const glideSpeed = getSpikeGlideSpeed(world.upgrades.pins);
   const growth = dt / getSpikeRegrowSeconds(world.upgrades.pins);
@@ -503,6 +508,7 @@ export function createInitialWorld(
     feverLeft: 0,
     recentIncome: 0,
     pins: [],
+    rapidGoldCooldown: 0,
     bubbles: [],
     waves: Array.from({ length: MAX_WAVES }, createEmptyWave),
     waveCursor: 0,

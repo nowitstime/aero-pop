@@ -609,6 +609,21 @@ test('Spike Bonus pays only on tips turned gold by hand pops, and gold wears off
   assert.equal(earnFromSpike(2.5, true), 10);
 });
 
+test('Rapid turns tips gold at a limited rate, other styles on every pop', () => {
+  const goldAfterThreePops = (mode: 'tap' | 'rapid') => {
+    const { world, rng } = createSpikeWorld(10, 0, 5);
+    world.modes.rapid = 1;
+    world.equippedMode = mode;
+    for (let i = 0; i < 3; i++) {
+      world.bubbles = [makeBubble(i, 700, 700)];
+      popBubbleAt(world, 700, 700, rng);
+    }
+    return world.pins.flatMap((s) => s.goldTips).filter((left) => left > 0).length;
+  };
+  assert.equal(goldAfterThreePops('tap'), 3);
+  assert.equal(goldAfterThreePops('rapid'), 1);
+});
+
 test('A gold tip bursts nearby bubbles but leaves bosses alone', () => {
   const { world, rng } = createSpikeWorld(1, 0, 1);
   const spike = world.pins[0];

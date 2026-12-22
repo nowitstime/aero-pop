@@ -396,6 +396,12 @@ export function getSpikeBonusMultiplier(bonusLevel: number): number {
 /** Seconds a tip stays gold, so the bonus needs steady popping */
 export const GOLD_TIP_SECONDS = 1.5;
 
+/**
+ * Most tips per second Rapid can turn gold. Its rapid pops would otherwise keep nearly every
+ * tip gold and stretch its late lead over Chain.
+ */
+export const RAPID_GOLD_TIPS_PER_SECOND = 5;
+
 /** A gold tip also pops the nearest bubbles around its spike, at the same bonus */
 export const GOLD_BURST_RADIUS = 90;
 export const GOLD_BURST_HITS = 2;
