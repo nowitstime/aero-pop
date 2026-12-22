@@ -13,6 +13,13 @@ import type {
 export const MAX_DROPLETS = 280;
 export const MAX_RINGS = 48;
 export const MAX_CUES = 42;
+/** Pops a new payout is ranked against, so "big" keeps its meaning as income grows */
+const PAYOUT_WINDOW = 300;
+/** Fewer pops than this are too few to call one big */
+const MIN_RANKED_PAYOUTS = 15;
+/** A payout is big when it beats this share of recent pops, and among the biggest at the next one */
+const BIG_PAYOUT_RANK = 0.8;
+const BIGGEST_PAYOUT_RANK = 0.96;
 export const MAX_ARCS = 56;
 export const MAX_RAPID_BEAMS = 24;
 export const MAX_CHAIN_QUEUE = 28;
@@ -46,12 +53,8 @@ export function createEmptyCue(): FloatingCue {
     life: 0,
     maxLife: 0.65,
     text: '+1',
-    rarity: 0,
-    hue: 196,
-    isCrystal: false,
+    level: 0,
     isBoss: false,
-    freshMult: 1,
-    isSpikeBonus: false,
   };
 }
 
@@ -155,9 +158,7 @@ export function spawnPopEffects(
   rarity: number,
   isCrystal: boolean,
   rng: Rng = Math.random,
-  isBoss = false,
-  freshMult = 1,
-  isSpikeBonus = false
+  isBoss = false
 ): void {
   const ring = world.rings[world.ringCursor];
   world.ringCursor = (world.ringCursor + 1) % world.rings.length;
@@ -209,7 +210,49 @@ export function spawnPopEffects(
     p.shard = i % 2 === 0;
   }
 
-  spawnPayoutCue(world, x, y, radius, hue, payout, rarity, isCrystal, isBoss, freshMult, isSpikeBonus);
+  spawnPayoutCue(world, x, y, radius, payout, isBoss);
+}
+
+/** Ranks a payout against recent pops, then adds it to them */
+function rankPayout(world: BubbleWorld, payout: number): number {
+  const recent = world.recentPayouts;
+  let smaller = 0;
+  for (let i = 0; i < recent.length; i++) {
+    if (recent[i] < payout) smaller += 1;
+  }
+  const share = recent.length < MIN_RANKED_PAYOUTS ? 0 : smaller / recent.length;
+  recent[world.recentPayoutCursor] = payout;
+  world.recentPayoutCursor = (world.recentPayoutCursor + 1) % PAYOUT_WINDOW;
+  return share >= BIGGEST_PAYOUT_RANK ? 2 : share >= BIG_PAYOUT_RANK ? 1 : 0;
+}
+
+/** Moves one of the biggest numbers up until it clears the others showing */
+function clearBiggestCues(world: BubbleWorld, x: number, y: number): number {
+  let top = y;
+  for (let tries = 0; tries < 4; tries++) {
+    const blocker = world.cues.find(
+      (c) => c.active && c.level === 2 && Math.abs(c.x - x) < 96 && Math.abs(c.y - top) < 30
+    );
+    if (!blocker) break;
+    top = blocker.y - 30;
+  }
+  return top;
+}
+
+/** The oldest slot, passing over big numbers still fully shown so ordinary ones never cut them short */
+function takeCue(world: BubbleWorld): FloatingCue {
+  const { cues } = world;
+  let index = world.cueCursor;
+  for (let i = 0; i < cues.length; i++) {
+    const candidate = (world.cueCursor + i) % cues.length;
+    const cue = cues[candidate];
+    if (!cue.active || (cue.level === 0 && !cue.isBoss) || cue.life > cue.maxLife * 0.6) {
+      index = candidate;
+      break;
+    }
+  }
+  world.cueCursor = (index + 1) % cues.length;
+  return cues[index];
 }
 
 /** Floating "+pops" text */
@@ -218,32 +261,25 @@ export function spawnPayoutCue(
   x: number,
   y: number,
   radius: number,
-  hue: number,
   payout: number,
-  rarity: number,
-  isCrystal: boolean,
-  isBoss: boolean,
-  freshMult = 1,
-  isSpikeBonus = false
+  isBoss: boolean
 ): void {
-  const cue = world.cues[world.cueCursor];
-  world.cueCursor = (world.cueCursor + 1) % world.cues.length;
+  const level = isBoss ? 0 : rankPayout(world, payout);
+  const cueX = Math.max(36, Math.min(world.width - 36, x));
+  // Big numbers start higher and rise faster, out of the pile of ordinary ones
+  let cueY = y - radius * 0.15;
+  if (level > 0) cueY -= level * 14;
+  if (level === 2) cueY = clearBiggestCues(world, cueX, Math.min(world.height - 48, cueY));
+  const cue = takeCue(world);
   cue.active = true;
-  cue.x = Math.max(36, Math.min(world.width - 36, x));
-  cue.y = Math.max(52, y - radius * 0.15);
-  cue.vy = y < 60 ? 22 : isBoss ? -42 : -52;
+  cue.x = cueX;
+  cue.y = Math.max(52, cueY);
+  cue.vy = y < 60 ? 22 : isBoss ? -42 : -52 - level * 14;
   cue.life = 0;
-  cue.maxLife = isBoss ? 1.15 : isCrystal || rarity > 0.35 ? 0.88 : 0.7;
-  cue.text =
-    freshMult >= 1.25
-      ? `+${formatCompactNumber(payout)} ×${freshMult.toFixed(1).replace(/\.0$/, '')}`
-      : `+${formatCompactNumber(payout)}`;
-  cue.rarity = rarity;
-  cue.hue = isBoss ? 48 : hue;
-  cue.isCrystal = isCrystal;
+  cue.maxLife = isBoss ? 1.15 : level === 2 ? 1.1 : level === 1 ? 0.88 : 0.7;
+  cue.text = `+${formatCompactNumber(payout)}`;
+  cue.level = level;
   cue.isBoss = isBoss;
-  cue.freshMult = freshMult;
-  cue.isSpikeBonus = isSpikeBonus;
 }
 
 export function spawnChainArc(

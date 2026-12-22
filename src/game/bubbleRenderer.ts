@@ -1628,6 +1628,21 @@ function drawDroplets(
   ctx.restore();
 }
 
+interface CueStyle {
+  fontSize: number;
+  outline: string;
+  fill: string;
+}
+
+/** Ordinary, big and biggest payouts, by `FloatingCue.level` */
+const CUE_STYLES: CueStyle[] = [
+  { fontSize: 20, outline: 'rgb(6, 92, 74)', fill: 'rgb(214, 255, 226)' },
+  { fontSize: 24, outline: 'rgb(150, 58, 0)', fill: 'rgb(255, 214, 128)' },
+  { fontSize: 29, outline: 'rgb(140, 10, 84)', fill: 'rgb(255, 222, 240)' },
+];
+const BOSS_CUE_STYLE: CueStyle = { fontSize: 34, outline: 'rgb(122, 70, 4)', fill: 'rgb(255, 236, 140)' };
+const BOSS_CUE_LAYER = CUE_STYLES.length;
+
 function drawCues(
   ctx: DrawContext,
   cues: FloatingCue[],
@@ -1641,39 +1656,32 @@ function drawCues(
   const crowded = activeCues > 12;
 
   ctx.save();
-  for (let i = 0; i < cues.length; i++) {
-    const c = cues[i];
-    if (!c.active) continue;
-    const t = c.life / c.maxLife;
-    const alpha = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
-    const isGold = c.isBoss || c.isSpikeBonus;
-    const isFresh = !isGold && c.freshMult >= 1.25;
-    const isMinor = !isGold && !c.isCrystal && c.rarity < 0.45;
-    const fontSize = c.isBoss ? 34 : c.isCrystal ? 26 : c.rarity >= 0.45 ? 25 : c.rarity > 0 || isFresh ? 21 : 20;
-    const outline = isGold ? 'rgb(122, 70, 4)' : isFresh ? 'rgb(6, 92, 74)' : 'rgb(8, 84, 146)';
-    const fill = isGold
-      ? 'rgb(255, 236, 140)'
-      : isFresh
-        ? 'rgb(214, 255, 226)'
-        : c.rarity > 0
-          ? `hsl(${c.hue}, 100%, 92%)`
-          : '#ffffff';
-    const label = getTextLabel(c, c.text, {
-      fontSize,
-      outlineWidth: Math.max(2.5, fontSize * 0.15),
-      outline,
-      fill,
-    });
-    if (!label) continue;
+  // Bigger payouts go over smaller ones, so they stay readable in a storm of pops
+  for (let layer = 0; layer <= BOSS_CUE_LAYER; layer++) {
+    const { fontSize, outline, fill } = CUE_STYLES[layer] ?? BOSS_CUE_STYLE;
+    for (let i = 0; i < cues.length; i++) {
+      const c = cues[i];
+      if (!c.active || (c.isBoss ? BOSS_CUE_LAYER : c.level) !== layer) continue;
+      const t = c.life / c.maxLife;
+      const alpha = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
+      const label = getTextLabel(c, c.text, {
+        fontSize,
+        outlineWidth: Math.max(2.5, fontSize * 0.15),
+        outline,
+        fill,
+      });
+      if (!label) continue;
 
-    const settle = reducedMotion ? 1 : Math.min(1, c.life / 0.13);
-    const popIn = 1 + (c.isBoss ? 0.55 : 0.35) * (1 - settle) * (1 - settle);
-    // In a storm of pops, keep ordinary rewards small so the big ones stand out
-    const shrink = crowded && isMinor ? 15 / fontSize : 1;
-    const halfW = label.width * shrink * 0.5;
-    const x = Math.max(halfW, Math.min(worldWidth - halfW, c.x));
-    ctx.globalAlpha = alpha * (crowded && isMinor ? 0.8 : 1);
-    drawLabel(ctx, label, x, c.y, shrink * popIn);
+      const settle = reducedMotion ? 1 : Math.min(1, c.life / 0.13);
+      const popIn = 1 + (c.isBoss ? 0.55 : 0.35) * (1 - settle) * (1 - settle);
+      // In a storm of pops, keep ordinary rewards small so the big ones stand out
+      const quiet = crowded && layer === 0;
+      const shrink = quiet ? 15 / fontSize : 1;
+      const halfW = label.width * shrink * 0.5;
+      const x = Math.max(halfW, Math.min(worldWidth - halfW, c.x));
+      ctx.globalAlpha = alpha * (quiet ? 0.8 : 1);
+      drawLabel(ctx, label, x, c.y, shrink * popIn);
+    }
   }
   ctx.restore();
 }

@@ -46,6 +46,7 @@ import {
   resizeWorld,
   saveGame,
   setRapidPointer,
+  spawnPayoutCue,
   stepWorld,
   STORAGE_KEY,
   type Bubble,
@@ -1249,4 +1250,35 @@ test('Later jumps in a chain pay more than earlier ones', () => {
   }
   assert.equal(paid.length, 4);
   for (let i = 1; i < paid.length; i++) assert.ok(paid[i] > paid[i - 1], paid.join());
+});
+
+test('Pop numbers are ranked against recent pops, however large income gets', () => {
+  const shares = [1, 1e6].map((scale) => {
+    const rng = createSeededRng(81);
+    const world = createInitialWorld(400, 800, {}, rng);
+    const seen = [0, 0, 0];
+    for (let i = 0; i < 2000; i++) {
+      const cursor = world.cueCursor;
+      world.cues.forEach((c) => (c.active = false));
+      spawnPayoutCue(world, 200, 400, 30, Math.round((10 + rng() * 990) * scale), false);
+      seen[world.cues[cursor].level] += 1;
+    }
+    return seen.map((n) => n / 2000);
+  });
+  for (const [small, big, biggest] of shares) {
+    assert.ok(small > 0.74 && small < 0.86, `small ${small}`);
+    assert.ok(big > biggest && biggest > 0.01, `big ${big}, biggest ${biggest}`);
+  }
+});
+
+test('Equal payouts all stay ordinary, and big numbers are not cut short by small ones', () => {
+  const rng = createSeededRng(82);
+  const world = createInitialWorld(400, 800, {}, rng);
+  for (let i = 0; i < 60; i++) spawnPayoutCue(world, 200, 400, 30, 5, false);
+  assert.ok(world.cues.every((c) => c.level === 0));
+  spawnPayoutCue(world, 200, 400, 30, 500, false);
+  for (let i = 0; i < 100; i++) spawnPayoutCue(world, 200, 400, 30, 5, false);
+  const big = world.cues.filter((c) => c.level === 2);
+  assert.equal(big.length, 1);
+  assert.equal(big[0].text, '+500');
 });

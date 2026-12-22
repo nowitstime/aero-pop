@@ -193,13 +193,9 @@ export interface FloatingCue {
   life: number;
   maxLife: number;
   text: string;
-  rarity: number;
-  hue: number;
-  isCrystal: boolean;
+  /** How the payout ranks against recent pops: 0 ordinary, 1 big, 2 among the very biggest */
+  level: number;
   isBoss: boolean;
-  freshMult: number;
-  /** Paid by a gold spike tip */
-  isSpikeBonus: boolean;
 }
 
 export interface RapidPointerState {
@@ -327,6 +323,9 @@ export interface BubbleWorld {
   ringCursor: number;
   cues: FloatingCue[];
   cueCursor: number;
+  /** The latest pop payouts (bosses left out), which new ones are ranked against */
+  recentPayouts: number[];
+  recentPayoutCursor: number;
 }
 
 export type Rng = () => number;

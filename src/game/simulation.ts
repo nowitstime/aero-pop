@@ -545,6 +545,8 @@ export function createInitialWorld(
     ringCursor: 0,
     cues: Array.from({ length: MAX_CUES }, createEmptyCue),
     cueCursor: 0,
+    recentPayouts: [],
+    recentPayoutCursor: 0,
   };
 
   syncSpikes(world);
@@ -714,7 +716,7 @@ function payForEscapedTitan(world: BubbleWorld, titan: Bubble, arrivalIncome: nu
   world.pops += payout;
   world.totalPopped += payout;
   // Low enough to clear the HUD, which covers the spot where it left
-  spawnPayoutCue(world, titan.x, 150, titan.radius, 48, payout, titan.rarity, false, true);
+  spawnPayoutCue(world, titan.x, 150, titan.radius, payout, true);
   return payout;
 }
 
@@ -796,9 +798,7 @@ function damageBubbleAtIndex(
     bubble.rarity,
     wasCrystal,
     rng,
-    wasBoss,
-    freshMult,
-    spikeBonus > 1
+    wasBoss
   );
   return { bubble, popped: true, payout, wasCrystal, wasBoss, damageRatio: 1 };
 }
@@ -1732,6 +1732,8 @@ export function resetWorldProgress(world: BubbleWorld, rng: Rng = Math.random): 
   for (let i = 0; i < world.droplets.length; i++) world.droplets[i].active = false;
   for (let i = 0; i < world.rings.length; i++) world.rings[i].active = false;
   for (let i = 0; i < world.cues.length; i++) world.cues[i].active = false;
+  world.recentPayouts = [];
+  world.recentPayoutCursor = 0;
 
   syncSpikes(world);
   seedInitialBubbles(world, rng);
