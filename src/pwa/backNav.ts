@@ -53,27 +53,42 @@ export function createBackNavController(options: BackNavOptions): BackNavControl
 
   // Logical navigation stack rooted at 'title' so pressing Android Back always steps back cleanly
   let stack: NavView[] = ['title'];
-  let ignoreNextPop = false;
+  if (options.initialView !== 'title') stack.push(options.initialView);
+
+  // What the browser history really holds. history.go() finishes later, so the two can differ
+  // briefly; syncHistory() brings history back in line with the stack one traversal at a time.
+  // A null entry is left over from before a reload and always gets rewound.
+  let entries: (NavView | null)[] = ['title'];
+  let traversing = false;
   let disposed = false;
 
-  if (hist) {
-    hist.replaceState({ aeroNavDepth: 0, view: 'title' } satisfies AeroHistoryState, '');
-    if (options.initialView !== 'title') {
-      stack.push(options.initialView);
-      hist.pushState(
-        { aeroNavDepth: stack.length - 1, view: options.initialView } satisfies AeroHistoryState,
-        ''
-      );
+  const syncHistory = () => {
+    if (!hist || disposed || traversing) return;
+    let shared = 1;
+    while (
+      shared < stack.length &&
+      shared < entries.length &&
+      stack[shared] === entries[shared]
+    ) {
+      shared += 1;
     }
-  } else if (options.initialView !== 'title') {
-    stack.push(options.initialView);
-  }
+    const extra = entries.length - shared;
+    if (extra > 0) {
+      traversing = true;
+      hist.go(-extra);
+      return;
+    }
+    for (let i = shared; i < stack.length; i++) {
+      entries.push(stack[i]);
+      hist.pushState({ aeroNavDepth: i, view: stack[i] } satisfies AeroHistoryState, '');
+    }
+  };
 
   const push = (view: NavView) => {
     if (disposed) return;
     if (stack[stack.length - 1] === view) return;
     stack.push(view);
-    hist?.pushState({ aeroNavDepth: stack.length - 1, view } satisfies AeroHistoryState, '');
+    syncHistory();
   };
 
   const popTo = (targetView: NavView) => {
@@ -83,31 +98,39 @@ export function createBackNavController(options: BackNavOptions): BackNavControl
       push(targetView);
       return;
     }
-    const steps = stack.length - 1 - targetIdx;
-    if (steps <= 0) return;
-
     stack = stack.slice(0, targetIdx + 1);
-    if (hist) {
-      ignoreNextPop = true;
-      hist.go(-steps);
-    }
+    syncHistory();
   };
 
   const onPopState: EventListener = (event) => {
     if (disposed) return;
-    if (ignoreNextPop) {
-      ignoreNextPop = false;
+    const depth = readAeroDepth((event as PopStateEvent).state) ?? 0;
+    const wentForward = depth >= entries.length;
+    while (entries.length <= depth) entries.push(null);
+    entries = entries.slice(0, depth + 1);
+
+    if (traversing || wentForward) {
+      // Our own rewind finished, or Forward reopened a closed view: keep the current view
+      traversing = false;
+      syncHistory();
       return;
     }
-    const state = (event as PopStateEvent).state;
-    const depth = readAeroDepth(state) ?? 0;
-    const clampedDepth = Math.max(0, Math.min(stack.length - 1, depth));
-    stack = stack.slice(0, clampedDepth + 1);
-    const currentView = stack[stack.length - 1] ?? 'title';
-    options.onNavigate(currentView);
+
+    stack = stack.slice(0, Math.min(stack.length, depth + 1));
+    options.onNavigate(stack[stack.length - 1] ?? 'title');
   };
 
   win?.addEventListener('popstate', onPopState);
+
+  if (hist) {
+    // After a mid-game reload the page sits on a deeper entry; rewind so one Back exits the title
+    const depthBeforeReload = readAeroDepth(hist.state) ?? 0;
+    if (depthBeforeReload === 0) {
+      hist.replaceState({ aeroNavDepth: 0, view: 'title' } satisfies AeroHistoryState, '');
+    }
+    for (let i = 0; i < depthBeforeReload; i++) entries.push(null);
+    syncHistory();
+  }
 
   return {
     getStack: () => [...stack],

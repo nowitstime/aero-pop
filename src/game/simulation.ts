@@ -381,6 +381,7 @@ export function resizeWorld(world: BubbleWorld, width: number, height: number): 
   const nextW = Math.max(320, width);
   const nextH = Math.max(320, height);
   const scaleX = world.width > 0 ? nextW / world.width : 1;
+  const scaleY = world.height > 0 ? nextH / world.height : 1;
   world.width = nextW;
   world.height = nextH;
 
@@ -388,8 +389,34 @@ export function resizeWorld(world: BubbleWorld, width: number, height: number): 
     const b = world.bubbles[i];
     b.baseX = clampX(b.baseX * scaleX, b.radius, nextW);
     b.x = clampX(b.x * scaleX, b.radius, nextW);
+    b.y *= scaleY;
   }
   syncCeilingPins(world);
+}
+
+/** True once enough of a bubble has risen into view for auto-targeting styles to hit it */
+function isBubbleInView(world: BubbleWorld, b: Bubble): boolean {
+  return b.y - b.radius * 0.5 < world.height;
+}
+
+/**
+ * Adopts progress written by another tab/window, keeping pops earned here since the last sync.
+ */
+export function adoptSavedProgress(
+  world: BubbleWorld,
+  saved: SavedGameData,
+  unsavedEarned: number
+): ProgressState {
+  const earned = Math.max(0, unsavedEarned);
+  world.pops = saved.pops + earned;
+  world.totalPopped = saved.totalPopped + earned;
+  world.upgrades = { ...saved.upgrades };
+  world.modes = { ...saved.modes };
+  if (world.equippedMode !== 'tap' && world.modes[world.equippedMode] <= 0) {
+    world.equippedMode = 'tap';
+  }
+  syncCeilingPins(world);
+  return getWorldSnapshot(world);
 }
 
 function applyPopBreeze(world: BubbleWorld, x: number, y: number, strength: number): void {
@@ -494,6 +521,7 @@ function findNearestBubbleInRadius(
   for (let i = 0; i < world.bubbles.length; i++) {
     const b = world.bubbles[i];
     if (excludeIds && excludeIds.includes(b.id)) continue;
+    if (!isBubbleInView(world, b)) continue;
     const dx = b.x - x;
     const dy = b.y - y;
     const maxR = reach + b.radius * 0.72;
@@ -509,7 +537,8 @@ function findNearestBubbleInRadius(
 function recordPopOutcome(
   dmgRes: ReturnType<typeof damageBubbleAtIndex>,
   soundEvents: SoundEvent[],
-  passivePop: boolean
+  passivePop: boolean,
+  hitSound: 'glassClink' | 'pinDeflect' = 'glassClink'
 ): {
   popped: number;
   cracked: number;
@@ -540,7 +569,11 @@ function recordPopOutcome(
       rarity: dmgRes.bubble.rarity,
     };
   }
-  soundEvents.push({ type: 'glassClink', damageRatio: dmgRes.damageRatio });
+  soundEvents.push(
+    hitSound === 'pinDeflect'
+      ? { type: 'pinDeflect' }
+      : { type: 'glassClink', damageRatio: dmgRes.damageRatio }
+  );
   return {
     popped: 0,
     cracked: 1,
@@ -556,7 +589,8 @@ function fireRapidVolley(
   x: number,
   y: number,
   rng: Rng,
-  initialTargetIdx?: number
+  initialTargetIdx?: number,
+  directTapOnly = false
 ): {
   fired: boolean;
   poppedCount: number;
@@ -571,7 +605,7 @@ function fireRapidVolley(
   soundEvents: SoundEvent[];
 } {
   const reach = getRapidReach(world.modes.rapid);
-  const beamCount = getRapidBeams(world.modes.rapid);
+  const beamCount = directTapOnly ? 1 : getRapidBeams(world.modes.rapid);
   const damage = getPopDamage(world.upgrades.power);
   const chosenIds: number[] = [];
   const soundEvents: SoundEvent[] = [];
@@ -627,8 +661,11 @@ function fireRapidVolley(
   }
 
   if (fired) {
-    const rate = getRapidFireRate(world.modes.rapid);
-    world.rapid.cooldown = 1 / Math.max(0.5, rate);
+    // A direct tap between volleys is a bonus shot and leaves the auto-fire timer alone
+    if (!directTapOnly) {
+      const rate = getRapidFireRate(world.modes.rapid);
+      world.rapid.cooldown = 1 / Math.max(0.5, rate);
+    }
     world.rapid.fireFlash = 1;
     soundEvents.push({ type: 'mode', mode: 'rapid' });
   }
@@ -783,7 +820,7 @@ export function stepWorld(
     if (enableActivePlay && wave.hitsRemaining > 0) {
       for (let bIdx = world.bubbles.length - 1; bIdx >= 0 && wave.hitsRemaining > 0; bIdx--) {
         const b = world.bubbles[bIdx];
-        if (wave.hitIds.includes(b.id)) continue;
+        if (wave.hitIds.includes(b.id) || !isBubbleInView(world, b)) continue;
         const dist = Math.hypot(b.x - wave.x, b.y - wave.y);
         if (dist <= wave.radius + b.radius * 0.45) {
           wave.hitIds.push(b.id);
@@ -816,7 +853,7 @@ export function stepWorld(
       let bestDistSq = hop.maxJump * hop.maxJump;
       for (let bIdx = 0; bIdx < world.bubbles.length; bIdx++) {
         const b = world.bubbles[bIdx];
-        if (hop.visitedIds.includes(b.id)) continue;
+        if (hop.visitedIds.includes(b.id) || !isBubbleInView(world, b)) continue;
         const dx = b.x - hop.fromX;
         const dy = b.y - hop.fromY;
         const dSq = dx * dx + dy * dy;
@@ -903,7 +940,7 @@ export function stepWorld(
         star.spinBoost = 3.2;
 
         const dmgRes = damageBubbleAtIndex(world, i, starDamage, rng, undefined, false);
-        const out = recordPopOutcome(dmgRes, soundEvents, true);
+        const out = recordPopOutcome(dmgRes, soundEvents, true, 'pinDeflect');
         poppedCount += out.popped;
         crackedCount += out.cracked;
         valueEarned += out.valueEarned;
@@ -1065,24 +1102,10 @@ export function popBubbleAt(
   const soundEvents: SoundEvent[] = [];
 
   if (mode === 'rapid' && world.modes.rapid > 0) {
-    if (world.rapid.cooldown > 0) {
-      return {
-        hit: false,
-        popped: false,
-        crackedOnly: false,
-        wasCrystal: false,
-        wasBoss: false,
-        valueEarned: 0,
-        rarity: 0,
-        leveledUp: false,
-        triggeredEffect: mode,
-        soundEvents,
-        progress: prevProgress,
-      };
-    }
-
+    // The fire rate limits the auto-lock aura; tapping right on a bubble always hits it
+    const coolingDown = world.rapid.cooldown > 0;
     let hitIndex = findTopmostBubbleIndexAt(world, x, y);
-    if (hitIndex === -1) {
+    if (hitIndex === -1 && !coolingDown) {
       hitIndex = findNearestBubbleInRadius(world, x, y, getRapidReach(world.modes.rapid));
     }
 
@@ -1103,7 +1126,7 @@ export function popBubbleAt(
       };
     }
 
-    const volley = fireRapidVolley(world, x, y, rng, hitIndex);
+    const volley = fireRapidVolley(world, x, y, rng, hitIndex, coolingDown);
     soundEvents.push(...volley.soundEvents);
     const nextProgress = getWorldSnapshot(world);
     const leveledUp = nextProgress.level > prevProgress.level;

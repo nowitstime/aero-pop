@@ -99,11 +99,12 @@ export const PIN_HALF_BASE_PX = 8.5;
 export function formatCompactNumber(value: number): string {
   const n = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
   if (n < 10_000) return n.toLocaleString();
-  if (n < 1_000_000) {
+  // Switch units where rounding would otherwise print "1000K" / "1000M"
+  if (n < 999_500) {
     const k = n / 1_000;
     return `${k >= 100 ? Math.round(k) : k.toFixed(1).replace(/\.0$/, '')}K`;
   }
-  if (n < 1_000_000_000) {
+  if (n < 999_500_000) {
     const m = n / 1_000_000;
     return `${m >= 100 ? Math.round(m) : m.toFixed(2).replace(/\.?0+$/, '')}M`;
   }
