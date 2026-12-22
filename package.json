@@ -10,7 +10,8 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/game/bubbleEngine.test.ts src/pwa/pwaManager.test.ts src/pwa/backNav.test.ts",
-    "sim": "tsx scripts/simulateBalance.ts"
+    "sim": "tsx scripts/simulateBalance.ts",
+    "playtest": "tsx scripts/playtest.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
