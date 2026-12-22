@@ -30,7 +30,6 @@ interface BubbleSpriteBank {
   spikeTip: HTMLCanvasElement;
   spikeFacets: HTMLCanvasElement;
   spikeCore: HTMLCanvasElement;
-  frostSprite: HTMLCanvasElement;
 }
 
 interface BokehMote {
@@ -337,7 +336,6 @@ function getSpriteBank(): BubbleSpriteBank {
     spikeTip: createSpikeTipSprite(),
     spikeFacets: createSpikeFacetsSprite(),
     spikeCore: createSpikeCoreSprite(),
-    frostSprite: createFrostSprite(),
   };
   return cachedBank;
 }
@@ -417,77 +415,20 @@ function drawHpBadge(ctx: CanvasRenderingContext2D, text: string, y: number, r: 
   ctx.fillText(text, 0, y + 0.5);
 }
 
-/** Fine etched grain plus feathery ice around the rim, drawn once and reused by every frosted orb */
-function createFrostSprite(): HTMLCanvasElement {
-  const off = document.createElement('canvas');
-  off.width = SPRITE_SIZE;
-  off.height = SPRITE_SIZE;
-  const ctx = off.getContext('2d');
-  if (!ctx) return off;
-
-  // Small fixed-seed generator so the etching looks identical on every load
-  let seed = 7919;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return seed / 2147483647;
-  };
-
-  const r = SPRITE_RADIUS;
-  ctx.translate(SPRITE_HALF, SPRITE_HALF);
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.clip();
-
-  for (let i = 0; i < 5200; i++) {
-    const a = rand() * Math.PI * 2;
-    const dist = Math.sqrt(rand()) * r;
-    const size = 0.6 + rand() * 0.8;
-    ctx.fillStyle =
-      rand() < 0.62
-        ? `rgba(255, 255, 255, ${(0.06 + rand() * 0.16).toFixed(2)})`
-        : `rgba(52, 122, 176, ${(0.03 + rand() * 0.06).toFixed(2)})`;
-    ctx.fillRect(Math.cos(a) * dist, Math.sin(a) * dist, size, size);
-  }
-
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 46; i++) {
-    const a = (i / 46) * Math.PI * 2 + rand() * 0.08;
-    const len = r * (0.16 + rand() * 0.28);
-    ctx.save();
-    ctx.rotate(a);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.6 + rand() * 0.35).toFixed(2)})`;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(r, 0);
-    ctx.lineTo(r - len, 0);
-    for (let k = 1; k <= 3; k++) {
-      const bx = r - len * (k / 4);
-      const barb = len * 0.24 * (1 - k / 5);
-      ctx.moveTo(bx, 0);
-      ctx.lineTo(bx - barb, barb);
-      ctx.moveTo(bx, 0);
-      ctx.lineTo(bx - barb, -barb);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-  return off;
-}
-
-/** World pixels per blur-layer pixel: the coarser the layer, the softer the frosted blur */
+/** World pixels per blur-layer pixel: the coarser the layer, the softer the glass blur */
 const BLUR_CELL = 9;
 let blurLayer: CanvasRenderingContext2D | null = null;
 
-function hasFrost(bubble: Bubble): boolean {
+function isDurable(bubble: Bubble): boolean {
   return bubble.kind !== 'boss' && (bubble.kind === 'crystal' || bubble.maxHp > 1);
 }
 
 /**
- * Clears the tiny copy of the bubble field that frosted orbs stretch back up as their blur.
- * Returns null when nothing on screen is frosted, so the copy costs nothing.
+ * Clears the tiny copy of the bubble field that durable orbs stretch back up as their blur.
+ * Returns null when no durable orb is on screen, so the copy costs nothing.
  */
 function beginBlurLayer(world: BubbleWorld): CanvasRenderingContext2D | null {
-  if (!world.bubbles.some(hasFrost)) return null;
+  if (!world.bubbles.some(isDurable)) return null;
   if (!blurLayer) {
     blurLayer = document.createElement('canvas').getContext('2d');
     if (!blurLayer) return null;
@@ -504,13 +445,14 @@ function beginBlurLayer(world: BubbleWorld): CanvasRenderingContext2D | null {
   return blurLayer;
 }
 
-/** Swaps the sharp bubbles behind a frosted orb for their blurred copy */
+/** Swaps the sharp bubbles behind a durable orb for a blurred, slightly magnified copy */
 function blurBehindOrb(
   ctx: CanvasRenderingContext2D,
   blur: CanvasRenderingContext2D,
   bubble: Bubble,
   r: number
 ): void {
+  const seen = r * 0.78;
   ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
@@ -521,10 +463,10 @@ function blurBehindOrb(
   ctx.clip();
   ctx.drawImage(
     blur.canvas,
-    (bubble.x - r) / BLUR_CELL,
-    (bubble.y - r) / BLUR_CELL,
-    (r * 2) / BLUR_CELL,
-    (r * 2) / BLUR_CELL,
+    (bubble.x - seen) / BLUR_CELL,
+    (bubble.y - seen) / BLUR_CELL,
+    (seen * 2) / BLUR_CELL,
+    (seen * 2) / BLUR_CELL,
     -r,
     -r,
     r * 2,
@@ -533,157 +475,122 @@ function blurBehindOrb(
   ctx.restore();
 }
 
+interface GlassLook {
+  /** Strength of the coloured tint, 0..1 */
+  tint: number;
+  /** Rim thickness as a fraction of the radius */
+  rim: number;
+}
+
+/** Look of a standard durable orb. Tougher kinds can pass a deeper tint and a thicker rim. */
+const DURABLE_GLASS: GlassLook = { tint: 0.44, rim: 0.075 };
+
 /**
- * Durable orb in frosted glass: a smooth milky veil over the blurred scene behind it, with
- * ice feathering kept to the rim. The veil clears and fractures as hits land.
+ * Durable orb in glossy liquid glass: a tinted lens over the blurred scene, one crisp gloss cap,
+ * light pooling at the base, and a bright rim that doubles as the health gauge.
  */
-function drawCrystalCoreOverlay(
+function drawLiquidGlassOrb(
   ctx: CanvasRenderingContext2D,
-  bank: BubbleSpriteBank,
   bubble: Bubble,
   r: number,
-  liveHue: number
+  hue: number,
+  look: GlassLook
 ): void {
-  const damageTaken = bubble.maxHp - bubble.hp;
-  const damageRatio = damageTaken / Math.max(1, bubble.maxHp);
-  const frostStrength = Math.max(0.4, 1 - damageRatio * 0.6);
+  const hpRatio = Math.max(0, Math.min(1, bubble.hp / Math.max(1, bubble.maxHp)));
+  const damageRatio = 1 - hpRatio;
+  const { tint } = look;
 
   ctx.save();
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.97, 0, Math.PI * 2);
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.clip();
 
-  // Milky tinted body, diffuse light from the upper left and soft shade at the lower right
-  const frostGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.4, r * 0.05, 0, 0, r);
-  frostGrad.addColorStop(0, `hsla(${liveHue}, 50%, 98%, ${(0.62 * frostStrength).toFixed(3)})`);
-  frostGrad.addColorStop(0.5, `hsla(${liveHue}, 55%, 93%, ${(0.5 * frostStrength).toFixed(3)})`);
-  frostGrad.addColorStop(0.85, `hsla(${liveHue}, 58%, 84%, ${(0.56 * frostStrength).toFixed(3)})`);
-  frostGrad.addColorStop(1, `hsla(${liveHue}, 54%, 90%, ${(0.88 * frostStrength).toFixed(3)})`);
-  ctx.fillStyle = frostGrad;
+  // Tinted body, deeper through the middle like a glossy button
+  const body = ctx.createLinearGradient(0, -r, 0, r);
+  body.addColorStop(0, `hsla(${hue}, 90%, 80%, ${(tint * 0.9).toFixed(3)})`);
+  body.addColorStop(0.52, `hsla(${hue}, 94%, 59%, ${(tint * 1.15).toFixed(3)})`);
+  body.addColorStop(1, `hsla(${hue}, 92%, 66%, ${(tint * 0.9).toFixed(3)})`);
+  ctx.fillStyle = body;
   ctx.fillRect(-r, -r, r * 2, r * 2);
 
-  const half = (SPRITE_HALF / SPRITE_RADIUS) * r;
-  ctx.save();
-  ctx.rotate(bubble.crackSeed);
-  ctx.globalAlpha *= frostStrength;
-  ctx.drawImage(bank.frostSprite, -half, -half, half * 2, half * 2);
-  ctx.restore();
-
-  // Wide, blurred highlight: frosted glass scatters light instead of showing a sharp glint
-  const sheen = ctx.createRadialGradient(-r * 0.36, -r * 0.44, 0, -r * 0.36, -r * 0.44, r * 0.62);
-  sheen.addColorStop(0, `rgba(255, 255, 255, ${(0.6 * frostStrength).toFixed(3)})`);
-  sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = sheen;
+  // Thicker glass toward the edge
+  const edge = ctx.createRadialGradient(0, 0, r * 0.66, 0, 0, r);
+  edge.addColorStop(0, `hsla(${hue}, 96%, 47%, 0)`);
+  edge.addColorStop(1, `hsla(${hue}, 96%, 47%, ${(tint * 0.95).toFixed(3)})`);
+  ctx.fillStyle = edge;
   ctx.fillRect(-r, -r, r * 2, r * 2);
 
-  // Sharp translucent ice cracks & clear thaw center when damaged
-  if (damageTaken > 0) {
-    const thawR = r * (0.18 + damageRatio * 0.36);
-    const thawGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, thawR);
-    thawGrad.addColorStop(0, `hsla(${liveHue}, 95%, 86%, ${(0.36 * damageRatio).toFixed(3)})`);
-    thawGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.beginPath();
-    ctx.arc(0, 0, thawR, 0, Math.PI * 2);
-    ctx.fillStyle = thawGrad;
-    ctx.fill();
+  // Light pooling at the base
+  const pool = ctx.createRadialGradient(0, r * 0.98, 0, 0, r * 0.98, r * 0.95);
+  pool.addColorStop(0, `hsla(${hue - 18}, 100%, 88%, 0.95)`);
+  pool.addColorStop(0.45, `hsla(${hue - 10}, 100%, 78%, 0.5)`);
+  pool.addColorStop(1, `hsla(${hue}, 100%, 78%, 0)`);
+  ctx.fillStyle = pool;
+  ctx.fillRect(-r, -r, r * 2, r * 2);
 
-    const branchCount = Math.min(8, 2 + Math.ceil(damageRatio * 6));
+  // Crisp gloss cap across the top
+  const gloss = ctx.createLinearGradient(0, -r * 0.9, 0, -r * 0.06);
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
+  gloss.addColorStop(1, 'rgba(255, 255, 255, 0.16)');
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.47, r * 0.74, r * 0.41, 0, 0, Math.PI * 2);
+  ctx.fillStyle = gloss;
+  ctx.fill();
+
+  // Hairline fractures, growing with damage
+  if (damageRatio > 0) {
+    const branches = Math.min(5, 1 + Math.ceil(damageRatio * 4));
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    for (let i = 0; i < branchCount; i++) {
-      const a = bubble.crackSeed + i * 1.46 + (i % 2 === 0 ? 0.24 : -0.18);
-      const midR = r * (0.46 + (i % 3) * 0.08);
-      const endR = r * Math.min(0.95, 0.62 + damageRatio * 0.34);
-      const kink = (i % 2 === 0 ? 1 : -1) * 0.17;
-
-      const x0 = Math.cos(a) * r * 0.14;
-      const y0 = Math.sin(a) * r * 0.14;
-      const x1 = Math.cos(a + kink) * midR;
-      const y1 = Math.sin(a + kink) * midR;
-      const x2 = Math.cos(a - kink * 0.42) * endR;
-      const y2 = Math.sin(a - kink * 0.42) * endR;
-
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.strokeStyle = 'rgba(28, 104, 164, 0.62)';
-      ctx.lineWidth = 3.2;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-      ctx.lineWidth = 1.15;
-      ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < branches; i++) {
+      // Fractures run inward from the rim
+      const a = bubble.crackSeed + i * 2.4;
+      const kink = i % 2 === 0 ? 0.2 : -0.2;
+      const depth = 0.3 + damageRatio * 0.32;
+      ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      ctx.lineTo(Math.cos(a + kink) * r * (1 - depth * 0.5), Math.sin(a + kink) * r * (1 - depth * 0.5));
+      ctx.lineTo(Math.cos(a) * r * (1 - depth), Math.sin(a) * r * (1 - depth));
     }
+    ctx.strokeStyle = `hsla(${hue}, 85%, 34%, 0.35)`;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
   }
   ctx.restore();
 
-  // Thick frosted-white outer shield ring
+  // Rim: faint track all round, bright arc for the health that is left
+  const rimW = Math.max(2.4, r * look.rim);
+  const rimR = r - rimW * 0.5;
+  ctx.lineWidth = rimW;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.93, 0, Math.PI * 2);
-  ctx.strokeStyle = `rgba(255, 255, 255, ${(0.88 - damageRatio * 0.14).toFixed(3)})`;
-  ctx.lineWidth = Math.max(2.0, r * 0.068);
+  ctx.arc(0, 0, rimR, 0, Math.PI * 2);
+  ctx.strokeStyle = `hsla(${hue}, 80%, 38%, 0.4)`;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, rimR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * hpRatio);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 0.4, 0, Math.PI * 2);
+  ctx.strokeStyle = `hsla(${hue}, 80%, 36%, 0.5)`;
+  ctx.lineWidth = 1;
   ctx.stroke();
 
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
-  ctx.strokeStyle = `hsla(${liveHue}, 82%, 78%, 0.42)`;
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  // HP display: glass bead pips for <= 6 HP, smooth luminous arc + compact frosted badge for > 6 HP
-  if (bubble.maxHp <= 6) {
-    const spread = Math.min(1.15, (bubble.maxHp - 1) * 0.24);
-    const pipR = Math.max(2.3, r * 0.068);
-    const arcR = r * 0.7;
-    for (let i = 0; i < bubble.maxHp; i++) {
-      const frac = bubble.maxHp === 1 ? 0 : i / (bubble.maxHp - 1) - 0.5;
-      const angle = Math.PI * 0.5 + frac * spread;
-      const px = Math.cos(angle) * arcR;
-      const py = Math.sin(angle) * arcR;
-      const filled = i < bubble.hp;
-
-      ctx.beginPath();
-      ctx.arc(px, py, pipR, 0, Math.PI * 2);
-      if (filled) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
-        ctx.fill();
-        ctx.strokeStyle = `hsla(${liveHue}, 76%, 46%, 0.62)`;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = 'rgba(10, 80, 134, 0.24)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
-        ctx.lineWidth = 0.85;
-        ctx.stroke();
-      }
-    }
-  } else {
-    const ratio = Math.max(0, Math.min(1, bubble.hp / bubble.maxHp));
-    const arcR = r * 0.74;
-    const span = Math.PI * 0.68;
-    const startA = Math.PI * 0.5 - span * 0.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, arcR, startA, startA + span);
-    ctx.strokeStyle = 'rgba(8, 72, 128, 0.32)';
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(0, 0, arcR, startA, startA + span * ratio);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    drawHpBadge(ctx, String(bubble.hp), r * 0.54, r, false);
-  }
+  // Health left, set straight into the glass
+  const fontSize = Math.max(13, Math.round(r * 0.4));
+  ctx.font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = fontSize * 0.16;
+  ctx.strokeStyle = `hsla(${hue}, 85%, 26%, 0.6)`;
+  ctx.strokeText(String(bubble.hp), 0, r * 0.2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(String(bubble.hp), 0, r * 0.2);
 }
 
 /**
@@ -877,12 +784,9 @@ function drawGlassyBubble(
     sprite = bank.spectrum[Math.round(exactStop) % SPECTRUM_STOPS];
   }
 
-  // Frosted orbs blur the bubbles behind them and mute the sharp clear-glass glints
-  const isFrosted = hasFrost(bubble);
-  if (isFrosted) {
-    if (blur) blurBehindOrb(ctx, blur, bubble, r);
-    ctx.globalAlpha = 0.45;
-  }
+  // Durable orbs are their own glass: they blur what is behind instead of using the soap-film sprite
+  const isGlass = isDurable(bubble);
+  if (isGlass && blur) blurBehindOrb(ctx, blur, bubble, r);
   blur?.drawImage(
     sprite,
     (bubble.x - drawHalf) / BLUR_CELL,
@@ -891,8 +795,8 @@ function drawGlassyBubble(
     drawSize / BLUR_CELL
   );
 
-  ctx.drawImage(sprite, -drawHalf, -drawHalf, drawSize, drawSize);
-  if (bubble.rarity > 0) {
+  if (!isGlass) ctx.drawImage(sprite, -drawHalf, -drawHalf, drawSize, drawSize);
+  if (bubble.rarity > 0 && !isGlass) {
     if (isHovered) {
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -918,12 +822,10 @@ function drawGlassyBubble(
     }
   }
 
-  ctx.globalAlpha = 1;
-
   if (bubble.kind === 'boss') {
     drawBossOverlay(ctx, bubble, r, liveHue, time, reducedMotion);
-  } else if (isFrosted) {
-    drawCrystalCoreOverlay(ctx, bank, bubble, r, liveHue);
+  } else if (isGlass) {
+    drawLiquidGlassOrb(ctx, bubble, r, liveHue, DURABLE_GLASS);
   }
 
   if (bubble.hitFlash > 0.03) {
