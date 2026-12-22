@@ -1650,6 +1650,31 @@ function drawFeverTitle(
   ctx.restore();
 }
 
+/** Draws either every boss or every other bubble */
+function drawBubbles(
+  ctx: DrawContext,
+  bank: BubbleSpriteBank,
+  world: BubbleWorld,
+  options: RenderOptions,
+  bosses: boolean
+): void {
+  for (let i = 0; i < world.bubbles.length; i++) {
+    const bubble = world.bubbles[i];
+    if ((bubble.kind === 'boss') !== bosses) continue;
+    // Fresh bubbles wait below the screen edge; skip them until some part can show
+    if (bubble.y - bubble.radius * 2 > world.height) continue;
+    drawGlassyBubble(
+      ctx,
+      bank,
+      world,
+      i,
+      world.time,
+      bubble.id === options.hoveredBubbleId,
+      options.reducedMotion
+    );
+  }
+}
+
 export function renderBubbleWorld(
   ctx: DrawContext,
   world: BubbleWorld,
@@ -1717,25 +1742,8 @@ export function renderBubbleWorld(
   drawChainArcs(ctx, world.arcs);
   drawRapidBeams(ctx, world.rapidBeams);
 
-  // 4. Floating glossy bubbles
-  for (let i = 0; i < world.bubbles.length; i++) {
-    const bubble = world.bubbles[i];
-    // Fresh bubbles wait below the screen edge; skip them until some part can show
-    if (bubble.y - bubble.radius * 2 > world.height) continue;
-    drawGlassyBubble(
-      ctx,
-      bank,
-      world,
-      i,
-      world.time,
-      bubble.id === options.hoveredBubbleId,
-      options.reducedMotion
-    );
-  }
-
-  for (let i = 0; i < world.bubbles.length; i++) {
-    if (world.bubbles[i].kind === 'boss') drawBossName(ctx, world.bubbles[i], world.width);
-  }
+  // 4. Floating glossy bubbles; bosses wait until everything that could bury them is down
+  drawBubbles(ctx, bank, world, options, false);
 
   // 5. Sky Spikes
   drawSkySpikes(ctx, bank, world.pins, options.reducedMotion);
@@ -1743,13 +1751,19 @@ export function renderBubbleWorld(
   // 6. Sparkling droplet bursts & glass crack sparks
   drawDroplets(ctx, bank, world.droplets);
 
-  // 7. Reworked Rapid sweeping aura reticle
+  // 7. Crisp floating "+value" pop cues
+  drawCues(ctx, world.cues, world.width, options.reducedMotion);
+
+  // 8. Bosses and their names, above other bubbles, spikes, droplets and numbers
+  drawBubbles(ctx, bank, world, options, true);
+  for (let i = 0; i < world.bubbles.length; i++) {
+    if (world.bubbles[i].kind === 'boss') drawBossName(ctx, world.bubbles[i], world.width);
+  }
+
+  // 9. Reworked Rapid sweeping aura reticle
   if (world.equippedMode === 'rapid' && world.modes.rapid > 0) {
     drawRapidReticle(ctx, world.rapid, world.modes.rapid, options.pointerPos);
   }
-
-  // 8. Crisp floating "+value" pop cues
-  drawCues(ctx, world.cues, world.width, options.reducedMotion);
 
   drawFeverTitle(ctx, world, options.reducedMotion);
 
