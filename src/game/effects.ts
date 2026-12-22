@@ -53,6 +53,12 @@ export function createEmptyCue(): FloatingCue {
     isCrystal: false,
     isBoss: false,
     freshMult: 1,
+    value: 0,
+    hits: 1,
+    sinceHit: 0,
+    weight: 1,
+    age: 0,
+    into: null,
   };
 }
 
@@ -204,6 +210,23 @@ export function spawnPopEffects(
   spawnPayoutCue(world, x, y, radius, hue, payout, rarity, isCrystal, isBoss, freshMult);
 }
 
+export type CueStyle = 'now' | 'total' | 'stream' | 'big';
+let cueStyle: CueStyle = 'now';
+let typicalPayout = 0;
+
+export function setCueStyle(style: CueStyle): void {
+  cueStyle = style;
+  typicalPayout = 0;
+}
+
+export function getCueStyle(): CueStyle {
+  return cueStyle;
+}
+
+const TOTAL_REACH = 170;
+const TOTAL_SPAN = 1.3;
+const MAX_BIG_CUES = 3;
+
 /** Floating "+pops" text */
 export function spawnPayoutCue(
   world: BubbleWorld,
@@ -217,11 +240,63 @@ export function spawnPayoutCue(
   isBoss: boolean,
   freshMult = 1
 ): void {
+  const floor = world.height - (world.width < 640 ? 104 : 40);
+  let y0 = Math.max(52, y - radius * 0.15);
+  if (cueStyle === 'total' || cueStyle === 'big') y0 = Math.min(floor, y0);
+  let weight = 1;
+  if (!isBoss && cueStyle === 'total') {
+    let best: FloatingCue | null = null;
+    let bestDist = TOTAL_REACH;
+    for (const c of world.cues) {
+      if (!c.active || c.isBoss || c.into || c.sinceHit > 0.45 || c.age > TOTAL_SPAN) continue;
+      const dist = Math.hypot(c.x - x, c.y - y0);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = c;
+      }
+    }
+    if (best) {
+      best.value += payout;
+      best.hits += 1;
+      best.sinceHit = 0;
+      best.life = 0.13;
+      best.maxLife = 0.95;
+      best.vy = -26;
+      best.x += (x - best.x) * 0.12;
+      best.y += (y0 - best.y) * 0.12;
+      best.text = `+${formatCompactNumber(best.value)}`;
+      best.freshMult = 1;
+      const spark = world.cues[world.cueCursor];
+      if (spark !== best) {
+        world.cueCursor = (world.cueCursor + 1) % world.cues.length;
+        Object.assign(spark, { active: true, x, y, vy: 0, life: 0, maxLife: 0.24, hue, isBoss: false, isCrystal, into: best });
+      }
+      return;
+    }
+    for (const c of world.cues) {
+      if (c.active && !c.into && Math.abs(c.x - x) < 150 && Math.abs(c.y - y0) < 48) y0 = Math.max(52, c.y - 52);
+    }
+  }
+  if (!isBoss && cueStyle === 'big') {
+    typicalPayout = typicalPayout === 0 ? payout : typicalPayout * 0.94 + payout * 0.06;
+    weight = Math.max(0.8, Math.min(1.75, 1 + Math.log2(Math.max(0.5, payout / typicalPayout)) * 0.25));
+    const shown = world.cues.filter((c) => c.active && !c.isBoss && c.life < c.maxLife * 0.5);
+    if (shown.length >= MAX_BIG_CUES) {
+      const least = shown.reduce((a, b) => (a.value < b.value ? a : b));
+      if (payout <= least.value) return;
+      least.life = least.maxLife * 0.8;
+    }
+    shown.sort((a, b) => b.y - a.y);
+    for (const c of shown) {
+      if (Math.abs(c.x - x) < 150 && Math.abs(c.y - y0) < 46) y0 = Math.max(52, c.y - 50);
+    }
+  }
+
   const cue = world.cues[world.cueCursor];
   world.cueCursor = (world.cueCursor + 1) % world.cues.length;
   cue.active = true;
   cue.x = Math.max(36, Math.min(world.width - 36, x));
-  cue.y = Math.max(52, y - radius * 0.15);
+  cue.y = y0;
   cue.vy = y < 60 ? 22 : isBoss ? -42 : -52;
   cue.life = 0;
   cue.maxLife = isBoss ? 1.15 : isCrystal || rarity > 0.35 ? 0.88 : 0.7;
@@ -234,6 +309,20 @@ export function spawnPayoutCue(
   cue.isCrystal = isCrystal;
   cue.isBoss = isBoss;
   cue.freshMult = freshMult;
+  cue.value = payout;
+  cue.hits = 1;
+  cue.sinceHit = 0;
+  cue.weight = weight;
+  cue.age = 0;
+  cue.into = null;
+  if (cueStyle !== 'now' && !isBoss) {
+    cue.text = `+${formatCompactNumber(payout)}`;
+    cue.freshMult = 1;
+    if (cueStyle === 'stream') {
+      cue.vy = -30;
+      cue.maxLife = 0.85;
+    }
+  }
 }
 
 export function spawnChainArc(

@@ -1285,6 +1285,8 @@ export function stepWorld(
     const c = world.cues[i];
     if (!c.active) continue;
     c.life += dt;
+    c.sinceHit += dt;
+    c.age += dt;
     if (c.life >= c.maxLife) {
       c.active = false;
       continue;

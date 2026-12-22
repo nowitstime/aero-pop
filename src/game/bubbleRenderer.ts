@@ -1,3 +1,4 @@
+import { getCueStyle } from './effects';
 import {
   getBubbleLiveHue,
   getFeverMultiplier,
@@ -698,7 +699,7 @@ interface TextStyle {
   fill: string;
 }
 
-function getTextLabel(owner: object | string, text: string, style: TextStyle): Label | null {
+function getTextLabel(owner: object | string, text: string, style: TextStyle, keepOld = false): Label | null {
   const { fontSize, outlineWidth, outline, fill } = style;
   return getLabel(owner, `${text}|${fontSize}|${fill}|${outline}`, (ctx) => {
     const font = `700 ${fontSize}px "Outfit", "Segoe UI", sans-serif`;
@@ -718,7 +719,7 @@ function getTextLabel(owner: object | string, text: string, style: TextStyle): L
         ctx.fillText(text, 0, 0);
       },
     };
-  });
+  }, keepOld);
 }
 
 function drawLabel(ctx: DrawContext, label: Label, x: number, y: number, scale = 1): void {
@@ -1534,6 +1535,61 @@ function drawDroplets(
   ctx.restore();
 }
 
+/** One total for a whole burst: every pop bumps it, and it grows and turns gold as pops pile in */
+function drawTotalCue(
+  ctx: DrawContext,
+  c: FloatingCue,
+  worldWidth: number,
+  alpha: number,
+  reducedMotion: boolean
+): void {
+  const heat = Math.min(1, Math.log2(c.hits) / 4.5);
+  const step = Math.round(heat * 4) / 4;
+  const label = getTextLabel(c, c.text, {
+    fontSize: 40,
+    outlineWidth: 6,
+    outline: step >= 0.75 ? 'rgb(150, 78, 4)' : 'rgb(8, 84, 146)',
+    fill: step >= 1 ? 'rgb(255, 222, 92)' : step >= 0.75 ? 'rgb(255, 238, 150)' : '#ffffff',
+  }, true);
+  if (!label) return;
+  const kick = reducedMotion ? 0 : Math.max(0, 1 - c.sinceHit / 0.12);
+  const scale = (0.66 + heat * 0.5) * (1 + kick * 0.2);
+  const halfW = label.width * scale * 0.5;
+  ctx.globalAlpha = alpha;
+  drawLabel(ctx, label, Math.max(halfW, Math.min(worldWidth - halfW, c.x)), c.y, scale);
+}
+
+/** The number flashes where the bubble popped, then its worth flies to the counter as a drop of light */
+function drawStreamCue(ctx: DrawContext, c: FloatingCue, worldWidth: number, busy: boolean): void {
+  const bank = getSpriteBank();
+  if (c.life < 0.3 && (!busy || c.isCrystal || c.rarity >= 0.6)) {
+    const label = getTextLabel(c, c.text, {
+      fontSize: 22,
+      outlineWidth: 3.4,
+      outline: 'rgb(8, 84, 146)',
+      fill: c.rarity > 0 ? `hsl(${c.hue}, 100%, 92%)` : '#ffffff',
+    });
+    const t = c.life / 0.3;
+    ctx.globalAlpha = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
+    if (label) drawLabel(ctx, label, c.x, c.y, t < 0.3 ? 1.3 - t : 1 - Math.max(0, t - 0.6) * 1.2);
+  }
+  const tx = worldWidth < 640 ? 58 : worldWidth / 2;
+  const ty = 40;
+  const tile = getSpectrumStop(c.hue);
+  const bend = (c.hue % 2 < 1 ? 1 : -1) * 60;
+  for (let k = 0; k < 9; k++) {
+    const u = (c.life - 0.16 - k * 0.009) / 0.6;
+    if (u <= 0 || u >= 1) continue;
+    const e = u * u * (3 - 2 * u);
+    const x = c.x + (tx - c.x) * e + Math.sin(e * Math.PI) * bend;
+    const y = c.y + (ty - c.y) * e;
+    const r = (c.isCrystal ? 8 : 6) * (1 - k * 0.09);
+    const size = (DROPLET_TILE / DROPLET_TILE_RADIUS) * r;
+    ctx.globalAlpha = (1 - k * 0.1) * 0.95;
+    ctx.drawImage(bank.droplets, tile * DROPLET_TILE, 0, DROPLET_TILE, DROPLET_TILE, x - size / 2, y - size / 2, size, size);
+  }
+}
+
 function drawCues(
   ctx: DrawContext,
   cues: FloatingCue[],
@@ -1544,7 +1600,8 @@ function drawCues(
   for (let i = 0; i < cues.length; i++) {
     if (cues[i].active) activeCues += 1;
   }
-  const crowded = activeCues > 12;
+  const style = getCueStyle();
+  const crowded = style === 'now' && activeCues > 12;
 
   ctx.save();
   for (let i = 0; i < cues.length; i++) {
@@ -1555,6 +1612,24 @@ function drawCues(
     const isFresh = !c.isBoss && c.freshMult >= 1.25;
     const isMinor = !c.isBoss && !c.isCrystal && c.rarity < 0.45;
     const fontSize = c.isBoss ? 34 : c.isCrystal ? 26 : c.rarity >= 0.45 ? 25 : c.rarity > 0 || isFresh ? 21 : 20;
+    if (!c.isBoss && style === 'stream') {
+      drawStreamCue(ctx, c, worldWidth, activeCues > 12);
+      continue;
+    }
+    if (c.into) {
+      const e = t * t;
+      const r = c.isCrystal ? 9 : 6.5;
+      const size = (DROPLET_TILE / DROPLET_TILE_RADIUS) * r;
+      const px = c.x + (c.into.x - c.x) * e;
+      const py = c.y + (c.into.y - c.y) * e;
+      ctx.globalAlpha = 1;
+      ctx.drawImage(getSpriteBank().droplets, getSpectrumStop(c.hue) * DROPLET_TILE, 0, DROPLET_TILE, DROPLET_TILE, px - size / 2, py - size / 2, size, size);
+      continue;
+    }
+    if (!c.isBoss && style === 'total' && c.hits > 1) {
+      drawTotalCue(ctx, c, worldWidth, alpha, reducedMotion);
+      continue;
+    }
     const outline = c.isBoss ? 'rgb(122, 70, 4)' : isFresh ? 'rgb(6, 92, 74)' : 'rgb(8, 84, 146)';
     const fill = c.isBoss
       ? 'rgb(255, 236, 140)'
@@ -1574,7 +1649,7 @@ function drawCues(
     const settle = reducedMotion ? 1 : Math.min(1, c.life / 0.13);
     const popIn = 1 + (c.isBoss ? 0.55 : 0.35) * (1 - settle) * (1 - settle);
     // In a storm of pops, keep ordinary rewards small so the big ones stand out
-    const shrink = crowded && isMinor ? 15 / fontSize : 1;
+    const shrink = crowded && isMinor ? 15 / fontSize : c.weight * (style === 'big' ? 1.2 : 1);
     const halfW = label.width * shrink * 0.5;
     const x = Math.max(halfW, Math.min(worldWidth - halfW, c.x));
     ctx.globalAlpha = alpha * (crowded && isMinor ? 0.8 : 1);

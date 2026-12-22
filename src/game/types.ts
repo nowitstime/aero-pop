@@ -196,6 +196,16 @@ export interface FloatingCue {
   isCrystal: boolean;
   isBoss: boolean;
   freshMult: number;
+  value: number;
+  hits: number;
+  /** Seconds since the last pop was added */
+  sinceHit: number;
+  /** Size relative to a normal reward */
+  weight: number;
+  /** Seconds since this number first appeared */
+  age: number;
+  /** Set on a spark flying into this total */
+  into: FloatingCue | null;
 }
 
 export interface RapidPointerState {
