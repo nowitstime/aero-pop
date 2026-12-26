@@ -669,6 +669,24 @@ function createLabelContext(): CanvasRenderingContext2D | null {
   return document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 }
 
+const HUE_STEPS_PER_DEGREE = 2;
+/** By saturation and lightness, then by hue step */
+const hueColors = new Map<string, string[]>();
+
+/**
+ * Colour text for a hue, in half degrees. Building and reading new text for every shape and frame is
+ * slow, so fade shapes with globalAlpha and take their colour from here.
+ */
+function getHueColor(hue: number, saturationAndLightness: string): string {
+  let colors = hueColors.get(saturationAndLightness);
+  if (!colors) {
+    colors = [];
+    hueColors.set(saturationAndLightness, colors);
+  }
+  const step = Math.round((((hue % 360) + 360) % 360) * HUE_STEPS_PER_DEGREE);
+  return (colors[step] ??= `hsl(${step / HUE_STEPS_PER_DEGREE}, ${saturationAndLightness})`);
+}
+
 function drawAeroLightRays(
   ctx: DrawContext,
   width: number,
@@ -706,19 +724,19 @@ function drawSkyBokeh(
   reducedMotion: boolean
 ): void {
   const t = reducedMotion ? 0 : time;
+  ctx.fillStyle = '#ffffff';
   for (let i = 0; i < SKY_MOTES.length; i++) {
     const m = SKY_MOTES[i];
     const yNorm = ((m.ny - t * m.speed) % 1 + 1) % 1;
     const x = m.nx * width + Math.sin(t * 0.4 + m.phase) * 14;
     const y = yNorm * height * 0.82;
     const pulse = 0.75 + 0.25 * Math.sin(t * 0.9 + m.phase);
-    const a = m.alpha * pulse;
-
+    ctx.globalAlpha = m.alpha * pulse;
     ctx.beginPath();
     ctx.arc(x, y, m.r, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
     ctx.fill();
   }
+  ctx.globalAlpha = 1;
 }
 
 /** Pixels per CSS pixel in a label; leaves room for the pop-in overshoot on sharp screens */
@@ -900,7 +918,7 @@ function blurBehindOrb(
 ): void {
   const bubbles = world.bubbles;
   const orb = bubbles[index];
-  const behind: { other: Bubble; dx: number; dy: number; otherR: number }[] = [];
+  let started = false;
   // Only bubbles drawn before this one are behind it
   for (let i = 0; i < index; i++) {
     const other = bubbles[i];
@@ -909,32 +927,12 @@ function blurBehindOrb(
     const otherR = other.radius * other.scaleIn;
     const reach = r + otherR * 1.18;
     if (otherR <= 2 || dx * dx + dy * dy >= reach * reach) continue;
-    behind.push({ other, dx, dy, otherR });
-  }
-  if (behind.length === 0) return;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.fillStyle = '#000000';
-  ctx.fill();
-  ctx.globalCompositeOperation = 'source-over';
-
-  const feverColor = getFeverSkyColorAt(world, orb.y);
-  if (feverColor) {
-    ctx.fillStyle = feverColor;
-    ctx.fill();
-  }
-  const freshColor = getFreshGlowColorAt(world, orb.y);
-  if (freshColor) {
-    ctx.fillStyle = freshColor;
-    ctx.fill();
-  }
-
-  ctx.clip();
-  for (let i = 0; i < behind.length; i++) {
-    const { other, dx, dy, otherR } = behind[i];
+    if (!started) {
+      started = true;
+      ctx.save();
+      clearInsideOrb(ctx, world, orb.y, r);
+      ctx.clip();
+    }
     const sprite =
       other.rarity > 0
         ? bank.spectrumBlurred[getSpectrumStop(getBubbleLiveHue(other, time))]
@@ -943,7 +941,28 @@ function blurBehindOrb(
       (SPRITE_HALF / SPRITE_RADIUS) * otherR * (BLUR_SPRITE_SIZE / BLUR_SPRITE_INNER);
     ctx.drawImage(sprite, dx - half, dy - half, half * 2, half * 2);
   }
-  ctx.restore();
+  if (started) ctx.restore();
+}
+
+/** Wipes a circle back to the bare sky and its tints, and leaves that circle as the current path */
+function clearInsideOrb(ctx: DrawContext, world: BubbleWorld, orbY: number, r: number): void {
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000000';
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+
+  const feverColor = getFeverSkyColorAt(world, orbY);
+  if (feverColor) {
+    ctx.fillStyle = feverColor;
+    ctx.fill();
+  }
+  const freshColor = getFreshGlowColorAt(world, orbY);
+  if (freshColor) {
+    ctx.fillStyle = freshColor;
+    ctx.fill();
+  }
 }
 
 const FROST_SPRITE_SCALE = 1.5;
@@ -1005,7 +1024,8 @@ const ORB_MARKS_HUE_STEP = 30;
 
 interface OrbMarks {
   ctx: CanvasRenderingContext2D;
-  key: string;
+  hp: number;
+  hue: number;
 }
 
 /** Cracks and health marks take many strokes, so each orb paints them once per hit and then reuses them */
@@ -1013,18 +1033,19 @@ const orbMarks = new WeakMap<Bubble, OrbMarks>();
 
 function getOrbMarks(bubble: Bubble, liveHue: number): HTMLCanvasElement | null {
   const hue = Math.round(liveHue / ORB_MARKS_HUE_STEP) * ORB_MARKS_HUE_STEP;
-  const key = `${bubble.hp}|${bubble.maxHp}|${bubble.radius}|${hue}`;
   let marks = orbMarks.get(bubble);
-  if (marks?.key === key) return marks.ctx.canvas;
+  // An orb's size and full health never change
+  if (marks && marks.hp === bubble.hp && marks.hue === hue) return marks.ctx.canvas;
   if (orbPaintsLeft <= 0) return marks ? marks.ctx.canvas : null;
   orbPaintsLeft -= 1;
   if (!marks) {
     const ctx = createLabelContext();
     if (!ctx) return null;
-    marks = { ctx, key };
+    marks = { ctx, hp: bubble.hp, hue };
     orbMarks.set(bubble, marks);
   }
-  marks.key = key;
+  marks.hp = bubble.hp;
+  marks.hue = hue;
   const { ctx } = marks;
   const { canvas } = ctx;
   // Setting the size also clears the canvas and resets its state
@@ -1372,7 +1393,8 @@ function drawGlassyBubble(
   if (bubble.hitFlash > 0.03) {
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${(bubble.hitFlash * 0.44).toFixed(3)})`;
+    ctx.globalAlpha = bubble.hitFlash * 0.44;
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
   }
 
@@ -1447,7 +1469,8 @@ function drawChainArcs(ctx: DrawContext, arcs: ChainArc[]): void {
     ctx.beginPath();
     ctx.moveTo(arc.x1, arc.y1);
     ctx.quadraticCurveTo(cx, cy, arc.x2, arc.y2);
-    ctx.strokeStyle = `hsla(${arc.hue}, 98%, 74%, ${(alpha * 0.65).toFixed(3)})`;
+    ctx.globalAlpha = alpha * 0.65;
+    ctx.strokeStyle = getHueColor(arc.hue, '98%, 74%');
     ctx.lineWidth = 9 * (1 - t * 0.45);
     ctx.stroke();
 
@@ -1455,7 +1478,8 @@ function drawChainArcs(ctx: DrawContext, arcs: ChainArc[]): void {
     ctx.beginPath();
     ctx.moveTo(arc.x1, arc.y1);
     ctx.quadraticCurveTo(cx, cy, arc.x2, arc.y2);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.98).toFixed(3)})`;
+    ctx.globalAlpha = alpha * 0.98;
+    ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 3 * (1 - t * 0.38);
     ctx.stroke();
 
@@ -1463,7 +1487,8 @@ function drawChainArcs(ctx: DrawContext, arcs: ChainArc[]): void {
     const flareR = (11 + (1 - t) * 8) * alpha;
     ctx.beginPath();
     ctx.arc(arc.x2, arc.y2, flareR * 0.55, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.94).toFixed(3)})`;
+    ctx.globalAlpha = alpha * 0.94;
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
 
     ctx.beginPath();
@@ -1471,7 +1496,7 @@ function drawChainArcs(ctx: DrawContext, arcs: ChainArc[]): void {
     ctx.lineTo(arc.x2 + flareR, arc.y2);
     ctx.moveTo(arc.x2, arc.y2 - flareR);
     ctx.lineTo(arc.x2, arc.y2 + flareR);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.88).toFixed(3)})`;
+    ctx.globalAlpha = alpha * 0.88;
     ctx.lineWidth = 1.7;
     ctx.stroke();
 
@@ -1493,21 +1518,24 @@ function drawRapidBeams(ctx: DrawContext, beams: RapidBeam[]): void {
     ctx.beginPath();
     ctx.moveTo(beam.x1, beam.y1);
     ctx.lineTo(beam.x2, beam.y2);
-    ctx.strokeStyle = `hsla(${beam.hue}, 96%, 76%, ${(alpha * 0.62).toFixed(3)})`;
+    ctx.globalAlpha = alpha * 0.62;
+    ctx.strokeStyle = getHueColor(beam.hue, '96%, 76%');
     ctx.lineWidth = 6.5 * (1 - t * 0.5);
     ctx.stroke();
 
     ctx.beginPath();
     ctx.moveTo(beam.x1, beam.y1);
     ctx.lineTo(beam.x2, beam.y2);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.96).toFixed(3)})`;
+    ctx.globalAlpha = alpha * 0.96;
+    ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 2.2 * (1 - t * 0.4);
     ctx.stroke();
 
     // Bright zap node at hit bubble
     ctx.beginPath();
     ctx.arc(beam.x2, beam.y2, 6 * alpha, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.95).toFixed(3)})`;
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
 
     ctx.restore();
@@ -1628,20 +1656,14 @@ function drawDroplets(
   ctx.restore();
 }
 
-interface CueStyle {
-  fontSize: number;
-  outline: string;
-  fill: string;
-}
-
-/** Ordinary, big and biggest payouts, by `FloatingCue.level` */
-const CUE_STYLES: CueStyle[] = [
-  { fontSize: 20, outline: 'rgb(6, 92, 74)', fill: 'rgb(214, 255, 226)' },
-  { fontSize: 24, outline: 'rgb(150, 58, 0)', fill: 'rgb(255, 214, 128)' },
-  { fontSize: 29, outline: 'rgb(140, 10, 84)', fill: 'rgb(255, 222, 240)' },
+/** Ordinary, big and biggest payouts, by `FloatingCue.level`, then boss payouts */
+const CUE_STYLES: TextStyle[] = [
+  { fontSize: 20, outlineWidth: 3, outline: 'rgb(6, 92, 74)', fill: 'rgb(214, 255, 226)' },
+  { fontSize: 24, outlineWidth: 3.6, outline: 'rgb(150, 58, 0)', fill: 'rgb(255, 214, 128)' },
+  { fontSize: 29, outlineWidth: 4.35, outline: 'rgb(140, 10, 84)', fill: 'rgb(255, 222, 240)' },
+  { fontSize: 34, outlineWidth: 5.1, outline: 'rgb(122, 70, 4)', fill: 'rgb(255, 236, 140)' },
 ];
-const BOSS_CUE_STYLE: CueStyle = { fontSize: 34, outline: 'rgb(122, 70, 4)', fill: 'rgb(255, 236, 140)' };
-const BOSS_CUE_LAYER = CUE_STYLES.length;
+const BOSS_CUE_LAYER = CUE_STYLES.length - 1;
 
 function drawCues(
   ctx: DrawContext,
@@ -1658,25 +1680,20 @@ function drawCues(
   ctx.save();
   // Bigger payouts go over smaller ones, so they stay readable in a storm of pops
   for (let layer = 0; layer <= BOSS_CUE_LAYER; layer++) {
-    const { fontSize, outline, fill } = CUE_STYLES[layer] ?? BOSS_CUE_STYLE;
+    const style = CUE_STYLES[layer];
     for (let i = 0; i < cues.length; i++) {
       const c = cues[i];
       if (!c.active || (c.isBoss ? BOSS_CUE_LAYER : c.level) !== layer) continue;
       const t = c.life / c.maxLife;
       const alpha = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
-      const label = getTextLabel(c, c.text, {
-        fontSize,
-        outlineWidth: Math.max(2.5, fontSize * 0.15),
-        outline,
-        fill,
-      });
+      const label = getTextLabel(c, c.text, style);
       if (!label) continue;
 
       const settle = reducedMotion ? 1 : Math.min(1, c.life / 0.13);
       const popIn = 1 + (c.isBoss ? 0.55 : 0.35) * (1 - settle) * (1 - settle);
       // In a storm of pops, keep ordinary rewards small so the big ones stand out
       const quiet = crowded && layer === 0;
-      const shrink = quiet ? 15 / fontSize : 1;
+      const shrink = quiet ? 15 / style.fontSize : 1;
       const halfW = label.width * shrink * 0.5;
       const x = Math.max(halfW, Math.min(worldWidth - halfW, c.x));
       ctx.globalAlpha = alpha * (quiet ? 0.8 : 1);
@@ -1805,15 +1822,18 @@ export function renderBubbleWorld(
 
     ctx.beginPath();
     ctx.arc(ring.x, ring.y, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = Math.max(1, (ring.isShockwave ? 4.4 : 4.2) * (1 - t));
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(ring.x, ring.y, radius * 0.92, 0, Math.PI * 2);
-    ctx.strokeStyle = `hsla(${ring.hue}, 92%, 56%, ${(alpha * 0.8).toFixed(3)})`;
+    ctx.globalAlpha = alpha * 0.8;
+    ctx.strokeStyle = getHueColor(ring.hue, '92%, 56%');
     ctx.lineWidth = Math.max(0.8, (ring.isShockwave ? 2.8 : 2.6) * (1 - t));
     ctx.stroke();
+    ctx.globalAlpha = 1;
   }
   ctx.restore();
 

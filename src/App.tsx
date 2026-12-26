@@ -809,10 +809,6 @@ export default function App() {
         setProgress(stepRes.progress);
       }
 
-      if (saveDirtyRef.current && now - lastSaveTimeRef.current >= SAVE_FLUSH_INTERVAL_MS) {
-        flushSave(world);
-      }
-
       if (gameStateRef.current === 'playing' && pointerPosRef.current) {
         const idx = findTopmostBubbleIndexAt(
           world,
@@ -847,6 +843,11 @@ export default function App() {
           droplets: countDroplets(world),
           screen: clock.getScreenCounts(),
         });
+      }
+
+      // Storage can be slow, so it waits until the picture is on its way to the screen
+      if (saveDirtyRef.current && now - lastSaveTimeRef.current >= SAVE_FLUSH_INTERVAL_MS) {
+        flushSave(world);
       }
 
       metaSyncTimer += Math.min(rawDt, 0.05);

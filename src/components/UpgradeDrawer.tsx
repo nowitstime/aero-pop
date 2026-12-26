@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
   BOSS_UNLOCK_RARITY_LEVEL,
   CRYSTAL_UNLOCK_RARITY_LEVEL,
@@ -292,19 +292,37 @@ function getPassiveSummary(
 interface UpgradeRowProps {
   id: AnyUpgradeId;
   level: number;
-  pops: number;
+  canAfford: boolean;
   open: boolean;
-  icon: React.ReactNode;
   summary: string;
-  onBuy: () => void;
+  onBuyPassive: (id: PassiveUpgradeId) => void;
+  onUpgradeMode: (id: EquipModeId) => void;
 }
 
-/** One line of the menu. Tapping anywhere on it buys the next level, and nothing else. */
-const UpgradeRow: React.FC<UpgradeRowProps> = ({ id, level, pops, open, icon, summary, onBuy }) => {
+function isModeId(id: AnyUpgradeId): id is EquipModeId {
+  return (EQUIP_MODE_ORDER as AnyUpgradeId[]).includes(id);
+}
+
+function canBuy(id: AnyUpgradeId, level: number, pops: number): boolean {
+  return !isUpgradeMaxed(id, level) && pops >= getUpgradeCost(id, level);
+}
+
+/**
+ * One line of the menu. Tapping anywhere on it buys the next level, and nothing else.
+ * Pops change many times a second, so a row only hears whether it is affordable, and skips the rest.
+ */
+const UpgradeRow = memo(function UpgradeRow({
+  id,
+  level,
+  canAfford,
+  open,
+  summary,
+  onBuyPassive,
+  onUpgradeMode,
+}: UpgradeRowProps) {
   const cfg = getUpgradeConfig(id);
   const maxed = isUpgradeMaxed(id, level);
   const cost = getUpgradeCost(id, level);
-  const canAfford = !maxed && pops >= cost;
 
   return (
     <button
@@ -316,7 +334,8 @@ const UpgradeRow: React.FC<UpgradeRowProps> = ({ id, level, pops, open, icon, su
       data-cost={cost}
       onClick={(e) => {
         e.currentTarget.blur();
-        onBuy();
+        if (isModeId(id)) onUpgradeMode(id);
+        else onBuyPassive(id);
       }}
       className={`liquid-upgrade-btn flex w-full items-center gap-2.5 rounded-2xl p-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8] ${
         canAfford
@@ -324,7 +343,7 @@ const UpgradeRow: React.FC<UpgradeRowProps> = ({ id, level, pops, open, icon, su
           : 'liquid-upgrade-btn-locked cursor-not-allowed text-[#0b4b78]/76'
       }`}
     >
-      {icon}
+      {isModeId(id) ? <ModeIcon id={id} /> : <PassiveIcon id={id} />}
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
@@ -349,71 +368,22 @@ const UpgradeRow: React.FC<UpgradeRowProps> = ({ id, level, pops, open, icon, su
       </span>
     </button>
   );
-};
+});
 
-export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
-  progress,
-  worldSize,
-  open,
-  onToggleOpen,
-  onBuyPassive,
-  onUpgradeMode,
-}) => {
-  let affordableCount = 0;
-  for (const id of PASSIVE_UPGRADE_ORDER) {
-    const lv = progress.upgrades[id];
-    if (!isUpgradeMaxed(id, lv) && progress.pops >= getUpgradeCost(id, lv)) {
-      affordableCount += 1;
-    }
-  }
-  for (const modeId of EQUIP_MODE_ORDER) {
-    const lv = progress.modes[modeId];
-    if (!isUpgradeMaxed(modeId, lv) && progress.pops >= getUpgradeCost(modeId, lv)) {
-      affordableCount += 1;
-    }
-  }
-
-  return (
-    <>
-      {/* Opens the menu from its own top edge, clear of the bubbles rising from below */}
-      <div
-        style={{ marginTop: 'env(safe-area-inset-top, 0px)' }}
-        className={`fixed right-3 sm:right-5 top-[116px] sm:top-[96px] z-20 pointer-events-none transition-all duration-200 ${
-          open ? 'opacity-0 translate-x-6 pointer-events-none' : 'opacity-100 translate-x-0'
-        }`}
-      >
-        <button
-          type="button"
-          data-testid="drawer-toggle"
-          aria-expanded={open}
-          aria-label="Open upgrades menu (U)"
-          tabIndex={open ? -1 : 0}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleOpen();
-          }}
-          className="liquid-glass-tray pointer-events-auto flex cursor-pointer items-center gap-2 rounded-full px-4 py-2.5 text-xs sm:text-[13px] font-semibold text-[#054678] whitespace-nowrap transition-transform duration-150 hover:-translate-x-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8]"
-        >
-          <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-[#0a66a8]" fill="none" aria-hidden="true">
-            <path
-              d="M12.5 5.5L8 10L12.5 14.5"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span>Upgrades</span>
-          {affordableCount > 0 && (
-            <span className="flex items-center gap-1 font-display font-bold text-[#0574c4] tabular-nums">
-              <span className="h-2 w-2 rounded-full bg-[#24c668]" aria-hidden="true" />
-              {affordableCount}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* Non-blocking Right-Side Liquid Glass Slide-Out Drawer (keep popping bubbles on the left!) */}
+/**
+ * Non-blocking Right-Side Liquid Glass Slide-Out Drawer (keep popping bubbles on the left!)
+ * While closed it is out of sight, so it stops following the game until it opens again.
+ */
+const UpgradePanel = memo(
+  function UpgradePanel({
+    progress,
+    worldSize,
+    open,
+    onToggleOpen,
+    onBuyPassive,
+    onUpgradeMode,
+  }: UpgradeDrawerProps) {
+    return (
       <aside
         role="region"
         aria-label="Upgrades menu"
@@ -479,11 +449,11 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
                   key={id}
                   id={id}
                   level={progress.modes[id]}
-                  pops={progress.pops}
+                  canAfford={canBuy(id, progress.modes[id], progress.pops)}
                   open={open}
-                  icon={<ModeIcon id={id} />}
                   summary={getModeSubtitle(id, progress.modes[id])}
-                  onBuy={() => onUpgradeMode(id)}
+                  onBuyPassive={onBuyPassive}
+                  onUpgradeMode={onUpgradeMode}
                 />
               ))}
             </div>
@@ -505,9 +475,8 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
                     key={id}
                     id={id}
                     level={level}
-                    pops={progress.pops}
+                    canAfford={canBuy(id, level, progress.pops)}
                     open={open}
-                    icon={<PassiveIcon id={id} />}
                     summary={getPassiveSummary(
                       id,
                       level,
@@ -516,7 +485,8 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
                       progress.upgrades.rarity,
                       progress.upgrades.pins
                     )}
-                    onBuy={() => onBuyPassive(id)}
+                    onBuyPassive={onBuyPassive}
+                    onUpgradeMode={onUpgradeMode}
                   />
                 );
               })}
@@ -524,6 +494,75 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
           </section>
         </div>
       </aside>
+    );
+  },
+  (previous, next) => !previous.open && !next.open
+);
+
+export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
+  progress,
+  worldSize,
+  open,
+  onToggleOpen,
+  onBuyPassive,
+  onUpgradeMode,
+}) => {
+  let affordableCount = 0;
+  for (const id of PASSIVE_UPGRADE_ORDER) {
+    if (canBuy(id, progress.upgrades[id], progress.pops)) affordableCount += 1;
+  }
+  for (const id of EQUIP_MODE_ORDER) {
+    if (canBuy(id, progress.modes[id], progress.pops)) affordableCount += 1;
+  }
+
+  return (
+    <>
+      {/* Opens the menu from its own top edge, clear of the bubbles rising from below */}
+      <div
+        style={{ marginTop: 'env(safe-area-inset-top, 0px)' }}
+        className={`fixed right-3 sm:right-5 top-[116px] sm:top-[96px] z-20 pointer-events-none transition-all duration-200 ${
+          open ? 'opacity-0 translate-x-6 pointer-events-none' : 'opacity-100 translate-x-0'
+        }`}
+      >
+        <button
+          type="button"
+          data-testid="drawer-toggle"
+          aria-expanded={open}
+          aria-label="Open upgrades menu (U)"
+          tabIndex={open ? -1 : 0}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onToggleOpen();
+          }}
+          className="liquid-glass-tray pointer-events-auto flex cursor-pointer items-center gap-2 rounded-full px-4 py-2.5 text-xs sm:text-[13px] font-semibold text-[#054678] whitespace-nowrap transition-transform duration-150 hover:-translate-x-0.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0878c8]"
+        >
+          <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-[#0a66a8]" fill="none" aria-hidden="true">
+            <path
+              d="M12.5 5.5L8 10L12.5 14.5"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span>Upgrades</span>
+          {affordableCount > 0 && (
+            <span className="flex items-center gap-1 font-display font-bold text-[#0574c4] tabular-nums">
+              <span className="h-2 w-2 rounded-full bg-[#24c668]" aria-hidden="true" />
+              {affordableCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      <UpgradePanel
+        progress={progress}
+        worldSize={worldSize}
+        open={open}
+        onToggleOpen={onToggleOpen}
+        onBuyPassive={onBuyPassive}
+        onUpgradeMode={onUpgradeMode}
+      />
     </>
   );
 };
