@@ -101,7 +101,7 @@ export const PerfReportDialog: React.FC<{ report: string; onClose: () => void }>
     >
       <div
         ref={dialogRef}
-        className="liquid-glass-panel w-full max-w-md rounded-3xl p-5 text-[#064270]"
+        className="aero-scroll liquid-glass-panel max-h-[calc(100dvh-24px)] w-full max-w-md overflow-y-auto rounded-3xl p-5 text-[#064270]"
       >
         <h2 id="perf-report-title" className="font-display text-xl font-bold text-[#053b66]">
           Performance report

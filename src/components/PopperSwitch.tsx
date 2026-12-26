@@ -18,7 +18,10 @@ export const PopperSwitch: React.FC<PopperSwitchProps> = ({ progress, hidden, on
 
   return (
     <div
-      style={{ marginBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      style={{
+        marginBottom: 'env(safe-area-inset-bottom, 0px)',
+        marginRight: 'env(safe-area-inset-right, 0px)',
+      }}
       className={`fixed right-3 sm:right-5 bottom-4 sm:bottom-5 z-20 transition-opacity duration-200 ${
         hidden ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}

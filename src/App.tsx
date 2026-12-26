@@ -140,6 +140,8 @@ export default function App() {
   const hoveredIdRef = useRef<number | null>(null);
   const pointerPosRef = useRef<{ x: number; y: number } | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
+  /** Every finger holding Rapid and where it is, oldest first. The active one aims. */
+  const heldPointersRef = useRef(new Map<number, { x: number; y: number }>());
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const saveDirtyRef = useRef(false);
@@ -270,10 +272,30 @@ export default function App() {
 
   const releaseRapid = useCallback(() => {
     activePointerIdRef.current = null;
+    heldPointersRef.current.clear();
     if (worldRef.current) {
       setRapidPointer(worldRef.current, false);
     }
   }, []);
+
+  /** A finger left the screen: Rapid goes on with the last one still down, if any */
+  const liftPointer = useCallback(
+    (pointerId: number) => {
+      const held = heldPointersRef.current;
+      held.delete(pointerId);
+      if (activePointerIdRef.current !== null && pointerId !== activePointerIdRef.current) return;
+      const next = [...held].pop();
+      const world = worldRef.current;
+      if (!next || !world) {
+        releaseRapid();
+        return;
+      }
+      const [nextId, at] = next;
+      activePointerIdRef.current = nextId;
+      setRapidPointer(world, true, at.x, at.y);
+    },
+    [releaseRapid]
+  );
 
   const handleStart = useCallback(() => {
     soundRef.current?.unlock();
@@ -602,9 +624,9 @@ export default function App() {
     };
 
     const onGlobalPointerUp = (e: PointerEvent) => {
-      if (activePointerIdRef.current === null || e.pointerId === activePointerIdRef.current) {
-        releaseRapid();
-      }
+      // Browsers count lifting a finger, not touching down, as permission to turn sound back on
+      soundRef.current?.unlock();
+      liftPointer(e.pointerId);
     };
 
     const onBlurOrHide = () => {
@@ -655,6 +677,7 @@ export default function App() {
     handleSelectOrUnlockMode,
     handleCycleMode,
     handleUpgradeMode,
+    liftPointer,
     releaseRapid,
     flushSave,
     playHistory,
@@ -668,7 +691,8 @@ export default function App() {
     const clock = createFrameClock(
       canvas,
       (now) => frame(now),
-      () => flushSave()
+      () => flushSave(),
+      () => redrawIfPaused()
     );
     if (!clock) return;
     clockRef.current = clock;
@@ -697,6 +721,10 @@ export default function App() {
       return drawDone;
     };
 
+    const redrawIfPaused = () => {
+      if (gameStateRef.current === 'paused') draw(null, null);
+    };
+
     const syncCanvasSize = (width: number, height: number) => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.max(320, Math.round(width));
@@ -709,8 +737,10 @@ export default function App() {
         perfSessionRef.current.resize(w, h);
       }
       setWorldSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
-      if (gameStateRef.current === 'paused') {
-        draw(null, null);
+      // Resizing clears the canvas after this frame was drawn, so draw again or the sky flashes empty
+      if (!perfSessionRef.current) {
+        const isPlaying = gameStateRef.current === 'playing';
+        draw(isPlaying ? hoveredIdRef.current : null, isPlaying ? pointerPosRef.current : null);
       }
     };
 
@@ -891,9 +921,10 @@ export default function App() {
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (gameStateRef.current !== 'playing') return;
-    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
     const pt = getCanvasPoint(e);
     if (!pt) return;
+    if (heldPointersRef.current.has(e.pointerId)) heldPointersRef.current.set(e.pointerId, pt);
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
     pointerPosRef.current = pt;
     const world = worldRef.current;
     if (world && world.rapid.held) {
@@ -913,7 +944,6 @@ export default function App() {
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -921,7 +951,7 @@ export default function App() {
         // Ignore if capture was already lost
       }
     }
-    releaseRapid();
+    liftPointer(e.pointerId);
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -937,6 +967,7 @@ export default function App() {
     const isRapidActive = world.equippedMode === 'rapid' && world.modes.rapid > 0;
     if (isRapidActive) {
       activePointerIdRef.current = e.pointerId;
+      heldPointersRef.current.set(e.pointerId, pt);
       try {
         e.currentTarget.setPointerCapture?.(e.pointerId);
       } catch {

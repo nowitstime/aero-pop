@@ -100,9 +100,12 @@ interface Painter {
  * WebGL where a graphics chip can run it, otherwise the normal canvas. Adding ?draw=webgl or
  * ?draw=canvas to the address forces one for testing.
  */
-function createPainter(surface: HTMLCanvasElement | OffscreenCanvas): Painter | null {
+function createPainter(
+  surface: HTMLCanvasElement | OffscreenCanvas,
+  onRestored: () => void
+): Painter | null {
   if (new URLSearchParams(window.location.search).get('draw') !== 'canvas') {
-    const gl = GlContext2D.create(surface, getStaticSprites());
+    const gl = GlContext2D.create(surface, getStaticSprites(), onRestored);
     if (gl) return { ctx: gl, gpuName: gl.getGpuName(), flush: () => gl.flush(), dispose: () => gl.dispose() };
   }
   // Same drawing calls on both kinds of canvas; only the TypeScript types differ
@@ -110,8 +113,12 @@ function createPainter(surface: HTMLCanvasElement | OffscreenCanvas): Painter | 
   return ctx && { ctx, gpuName: null, flush: () => true, dispose: () => {} };
 }
 
-function createPageClock(canvas: HTMLCanvasElement, onFrame: (now: number) => void): FrameClock | null {
-  const painter = createPainter(canvas);
+function createPageClock(
+  canvas: HTMLCanvasElement,
+  onFrame: (now: number) => void,
+  onRestored: () => void
+): FrameClock | null {
+  const painter = createPainter(canvas, onRestored);
   if (!painter) return null;
   let rafId = 0;
   const tick = (now: number) => {
@@ -148,10 +155,11 @@ function createPageClock(canvas: HTMLCanvasElement, onFrame: (now: number) => vo
 function createWorkerClock(
   canvas: HTMLCanvasElement,
   onFrame: (now: number) => void,
-  onBroken: () => void
+  onBroken: () => void,
+  onRestored: () => void
 ): FrameClock | null {
   const surface = new OffscreenCanvas(1, 1);
-  const painter = createPainter(surface);
+  const painter = createPainter(surface, onRestored);
   if (!painter) return null;
 
   let worker: Worker;
@@ -236,11 +244,15 @@ function createWorkerClock(
   };
 }
 
-/** `beforeReload` runs when the worker clock fails and the page reloads onto the plain clock */
+/**
+ * `beforeReload` runs when the worker clock fails and the page reloads onto the plain clock.
+ * `onRestored` runs when a lost graphics chip is back and the picture has to be drawn again.
+ */
 export function createFrameClock(
   canvas: HTMLCanvasElement,
   onFrame: (now: number) => void,
-  beforeReload: () => void
+  beforeReload: () => void,
+  onRestored: () => void
 ): FrameClock | null {
   if (wantsWorkerClock()) {
     const clock = createWorkerClock(canvas, onFrame, () => {
@@ -251,8 +263,8 @@ export function createFrameClock(
       } catch {
         // Reloading without the note would only fail again
       }
-    });
+    }, onRestored);
     if (clock) return clock;
   }
-  return createPageClock(canvas, onFrame);
+  return createPageClock(canvas, onFrame, onRestored);
 }
