@@ -1139,6 +1139,15 @@ test('a shell opens on its way up, and then the bubble pops for its full value',
   assert.ok(res.valueEarned >= 10);
 });
 
+test('a shell opening behind the title screen makes no sound', () => {
+  const shell = makeShellBubble(1, 200, 844 * 0.45 + 20);
+  const world = createShellWorld('tap', [shell]);
+  for (let i = 0; i < 60; i++) {
+    assert.equal(stepWorld(world, 1 / 60, Math.random, false).soundEvents.length, 0);
+  }
+  assert.ok(shell.shell && shell.shell.openFor > 0);
+});
+
 test('a tap goes through a closed shell to a bubble underneath', () => {
   const world = createShellWorld('tap', [makeBubble(1, 200, 600), makeShellBubble(2, 200, 600)]);
   assert.equal(popBubbleAt(world, 200, 600).popped, true);

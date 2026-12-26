@@ -1247,7 +1247,8 @@ export function stepWorld(
     }
     if (b.pinImmuneTimer > 0) b.pinImmuneTimer = Math.max(0, b.pinImmuneTimer - simDt);
 
-    if (stepShell(world, b, simDt, rng)) soundEvents.push({ type: 'shellOpen' });
+    // Shells still open behind the title screen, but quietly
+    if (stepShell(world, b, simDt, rng) && enableActivePlay) soundEvents.push({ type: 'shellOpen' });
 
     const targetX =
       b.baseX + Math.sin(world.time * b.swaySpeed + b.swayPhase) * b.swayAmp * swayScale;

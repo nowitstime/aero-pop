@@ -294,7 +294,11 @@ export class GlContext2D implements DrawContext {
   ) {}
 
   /** `sprites` never change after this and share one texture. Null when WebGL is not available. */
-  static create(surface: Surface, sprites: HTMLCanvasElement[]): GlContext2D | null {
+  static create(
+    surface: Surface,
+    sprites: HTMLCanvasElement[],
+    onRestored: () => void = () => {}
+  ): GlContext2D | null {
     const gl = surface.getContext('webgl', {
       alpha: true,
       premultipliedAlpha: true,
@@ -325,7 +329,9 @@ export class GlContext2D implements DrawContext {
       context.atlasTextures = [];
       if (!context.setUp()) {
         context.lost = true;
+        return;
       }
+      onRestored();
     };
     surface.addEventListener('webglcontextlost', context.onContextLost);
     surface.addEventListener('webglcontextrestored', context.onContextRestored);

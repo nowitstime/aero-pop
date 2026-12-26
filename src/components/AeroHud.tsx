@@ -28,8 +28,12 @@ export const AeroHud: React.FC<AeroHudProps> = ({
 
   return (
     <div
-      style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-      className="fixed inset-x-0 top-3.5 sm:top-5 z-20 pointer-events-none px-4 sm:px-6"
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        left: 'env(safe-area-inset-left, 0px)',
+        right: 'env(safe-area-inset-right, 0px)',
+      }}
+      className="fixed top-3.5 sm:top-5 z-20 pointer-events-none px-4 sm:px-6"
     >
       <div className="relative mx-auto flex max-w-6xl items-start justify-between gap-3 sm:justify-center">
         {/* Minimalist Liquid Glass currency + Tier progress cluster */}
@@ -115,8 +119,9 @@ export const AeroHud: React.FC<AeroHudProps> = ({
           )}
         </div>
 
-        {/* Compact top-right utility buttons (Mute [M], Pause [P]) */}
-        <div className="flex shrink-0 items-center gap-2 sm:absolute sm:right-0 sm:top-0 pointer-events-auto">
+        {/* Compact top-right utility buttons (Mute [M], Pause [P]). Placed on their own, so a wide
+            Fever / Tap / Streak line can't push them off a phone screen */}
+        <div className="absolute right-0 top-0 flex items-center gap-2 pointer-events-auto">
           <button
             type="button"
             aria-label={muted ? 'Unmute sound (M)' : 'Mute sound (M)'}

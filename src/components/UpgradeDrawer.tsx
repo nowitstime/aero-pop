@@ -201,8 +201,8 @@ function getModeSubtitle(id: EquipModeId, level: number): string {
   const lv = Math.max(1, level);
   const branches = getChainBranches(lv);
   return level === 0
-    ? 'Prism light arcs leap bubble-to-bubble'
-    : `${getChainTargets(lv)} hops${branches > 1 ? ` · ${branches} forks` : ''} · each jump pays more`;
+    ? 'Light arcs leap bubble to bubble'
+    : `${getChainTargets(lv)} hops${branches > 1 ? ` · ${branches} forks` : ''} · jumps pay more`;
 }
 
 function getPassiveSummary(
@@ -237,7 +237,7 @@ function getPassiveSummary(
     if (isMax) return `${cur} crystal & boss damage (Max)`;
     return rarityLevel < CRYSTAL_UNLOCK_RARITY_LEVEL
       ? `${cur} → ${nxt} dmg (Crystals at Rarity Lv ${CRYSTAL_UNLOCK_RARITY_LEVEL})`
-      : `${cur} → ${nxt} hit dmg vs Crystals & Bosses`;
+      : `${cur} → ${nxt} dmg vs Crystals & Bosses`;
   }
   if (id === 'rarity') {
     if (isMax) {
@@ -282,7 +282,7 @@ function getPassiveSummary(
   const nextCount = getSpikeCount(level + 1);
   const label = `${count} spike${count === 1 ? '' : 's'}`;
   const regrow = `${getSpikeRegrowSeconds(level).toFixed(1)}s`;
-  if (level === 0) return 'Pops high bubbles · your pops regrow its tips';
+  if (level === 0) return 'Pops high bubbles, regrows as you pop';
   if (isMax) return `${label} · tips regrow in ${regrow} (Max)`;
   return count === nextCount
     ? `${label} · tips regrow ${regrow} → ${getSpikeRegrowSeconds(level + 1).toFixed(1)}s`
@@ -393,6 +393,7 @@ const UpgradePanel = memo(
         style={{
           marginTop: 'env(safe-area-inset-top, 0px)',
           marginBottom: 'env(safe-area-inset-bottom, 0px)',
+          marginRight: 'env(safe-area-inset-right, 0px)',
         }}
         className={`liquid-glass-panel fixed top-[116px] sm:top-[96px] bottom-3 sm:bottom-4 right-3 sm:right-5 z-30 flex w-[calc(100vw-24px)] max-w-[336px] flex-col overflow-hidden rounded-3xl transition-all duration-200 ease-out ${
           open
@@ -519,7 +520,10 @@ export const UpgradeDrawer: React.FC<UpgradeDrawerProps> = ({
     <>
       {/* Opens the menu from its own top edge, clear of the bubbles rising from below */}
       <div
-        style={{ marginTop: 'env(safe-area-inset-top, 0px)' }}
+        style={{
+          marginTop: 'env(safe-area-inset-top, 0px)',
+          marginRight: 'env(safe-area-inset-right, 0px)',
+        }}
         className={`fixed right-3 sm:right-5 top-[116px] sm:top-[96px] z-20 pointer-events-none transition-all duration-200 ${
           open ? 'opacity-0 translate-x-6 pointer-events-none' : 'opacity-100 translate-x-0'
         }`}

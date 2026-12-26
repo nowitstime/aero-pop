@@ -109,7 +109,7 @@ export const AeroPauseModal: React.FC<AeroPauseModalProps> = ({
     >
       <div
         ref={dialogRef}
-        className="liquid-glass-panel w-full max-w-sm rounded-3xl p-6 text-[#064270]"
+        className="aero-scroll liquid-glass-panel max-h-[calc(100dvh-24px)] w-full max-w-sm overflow-y-auto rounded-3xl p-6 text-[#064270]"
       >
         <h2
           id="pause-modal-title"
